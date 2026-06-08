@@ -1,0 +1,2085 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>How Attention Works — End to End</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+<style>
+/* ── RESET ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:#fff;color:#111;font-family:"Inter",system-ui,sans-serif;line-height:1.75;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+
+/* ── TOKENS ── */
+:root{
+  --blue:#2563eb;--blue-lt:#eff6ff;--blue-bd:#bfdbfe;
+  --green:#16a34a;--green-lt:#f0fdf4;--green-bd:#bbf7d0;
+  --red:#dc2626;--red-lt:#fef2f2;--red-bd:#fecaca;
+  --amber:#d97706;--amber-lt:#fffbeb;--amber-bd:#fde68a;
+  --gray:#6b7280;--border:#e5e7eb;--surface:#f9fafb;--chip:#f3f4f6;
+  --mono:"JetBrains Mono",monospace;
+  --r:8px;
+}
+
+/* ── NAV ── */
+#nav{position:sticky;top:0;z-index:200;background:#fff;border-bottom:1px solid var(--border);height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 32px;gap:16px}
+.nav-logo{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--blue);letter-spacing:.06em;white-space:nowrap}
+.nav-tabs{display:flex;gap:4px}
+.nav-tab{font-family:var(--mono);font-size:11px;font-weight:500;padding:5px 12px;border-radius:6px;border:1px solid transparent;color:var(--gray);cursor:pointer;transition:all .15s;white-space:nowrap}
+.nav-tab:hover{background:var(--blue-lt);color:var(--blue)}
+.nav-tab.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+#pbar-wrap{height:3px;background:var(--chip);position:sticky;top:52px;z-index:199}
+#pbar{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--green));transition:width .2s}
+
+/* ── LAYOUT ── */
+.wrap{max-width:860px;margin:0 auto;padding:0 28px}
+
+/* ── HERO ── */
+.hero{padding:56px 0 48px;border-bottom:1px solid var(--border)}
+.hero-tag{font-family:var(--mono);font-size:11px;font-weight:600;letter-spacing:.12em;color:var(--blue);text-transform:uppercase;margin-bottom:14px}
+.hero-h{font-size:44px;font-weight:800;color:#111;line-height:1.1;letter-spacing:-.02em;margin-bottom:14px}
+.hero-h span{color:var(--blue)}
+.hero-sub{font-size:17px;color:var(--gray);max-width:560px;line-height:1.65;margin-bottom:24px}
+.hero-chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{font-family:var(--mono);font-size:11px;font-weight:600;padding:4px 11px;border-radius:4px}
+.chip-blue{background:var(--blue-lt);color:#1d4ed8;border:1px solid var(--blue-bd)}
+.chip-green{background:var(--green-lt);color:#15803d;border:1px solid var(--green-bd)}
+.chip-amber{background:var(--amber-lt);color:#92400e;border:1px solid var(--amber-bd)}
+.chip-red{background:var(--red-lt);color:#991b1b;border:1px solid var(--red-bd)}
+
+/* ── SECTION ── */
+.section{padding:64px 0}
+.section+.section{border-top:1px solid var(--border)}
+.sec-tag{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.14em;color:var(--blue);text-transform:uppercase;margin-bottom:8px}
+.sec-h{font-size:30px;font-weight:700;color:#111;line-height:1.2;margin-bottom:8px}
+.sec-sub{font-size:15px;color:var(--gray);line-height:1.65;max-width:620px}
+
+/* ── STEPS ── */
+.step{margin-top:56px}
+.step:first-child{margin-top:32px}
+.step-lbl{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.12em;color:var(--gray);text-transform:uppercase;display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.step-lbl::before{content:"";width:20px;height:1px;background:#d1d5db;flex-shrink:0}
+.step-h{font-size:20px;font-weight:700;color:#111;line-height:1.3;margin-bottom:12px}
+.step-p{font-size:15px;color:#374151;line-height:1.75;margin-bottom:16px}
+
+/* ── WHY BOX ── */
+.why{background:var(--blue-lt);border-left:3px solid var(--blue);border-radius:0 var(--r) var(--r) 0;padding:14px 18px;margin-top:20px}
+.why-lbl{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.12em;color:var(--blue);text-transform:uppercase;margin-bottom:6px}
+.why-p{font-size:14px;color:#1e40af;line-height:1.65}
+
+/* ── SENTENCE CARDS ── */
+.sent-list{display:flex;flex-direction:column;gap:6px;margin:16px 0}
+.sent-card{display:flex;align-items:baseline;gap:14px;border:1px solid var(--border);border-radius:var(--r);padding:12px 18px;transition:box-shadow .15s}
+.sent-card:hover{box-shadow:0 4px 12px rgba(0,0,0,.07)}
+.sent-num{font-family:var(--mono);font-size:11px;font-weight:600;color:var(--blue);min-width:16px}
+.sent-txt{font-size:15px;font-weight:500;color:#111}
+
+/* ── PAIR BLOCKS ── */
+.pairs-example{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px 20px;margin:12px 0}
+.pairs-example-h{font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;font-weight:500}
+.pair-row{display:flex;align-items:center;gap:10px;margin:4px 0;flex-wrap:wrap}
+.tok{font-family:var(--mono);font-size:12px;font-weight:500;padding:3px 9px;border-radius:4px;background:var(--chip);border:1px solid var(--border);color:#374151}
+.tok.s{background:var(--blue-lt);border-color:var(--blue-bd);color:#1d4ed8}
+.tok.v{background:var(--green-lt);border-color:var(--green-bd);color:#15803d}
+.tok.f{background:var(--amber-lt);border-color:var(--amber-bd);color:#92400e}
+.arr{color:#9ca3af;font-size:14px}
+.tgt{font-family:var(--mono);font-size:12px;font-weight:700;padding:3px 9px;border-radius:4px;background:var(--green-lt);border:1px solid var(--green-bd);color:var(--green)}
+
+/* ── TABLE ── */
+.tbl-wrap{overflow-x:auto;border:1px solid var(--border);border-radius:var(--r);margin:16px 0}
+.tbl-wrap.scroll-y{max-height:320px;overflow-y:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+thead{position:sticky;top:0;z-index:2}
+th{background:var(--surface);font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.08em;color:var(--gray);text-transform:uppercase;padding:10px 14px;text-align:left;border-bottom:2px solid var(--border);white-space:nowrap}
+td{padding:9px 14px;border-bottom:1px solid var(--chip);color:#374151;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--surface)}
+tr.hl td{background:var(--amber-lt)}
+.mono{font-family:var(--mono);font-size:13px}
+
+/* ── BADGE ── */
+.bdg{display:inline-block;padding:2px 8px;border-radius:4px;font-family:var(--mono);font-size:11px;font-weight:600}
+.bdg-g{background:var(--green-lt);color:var(--green);border:1px solid var(--green-bd)}
+.bdg-b{background:var(--blue-lt);color:var(--blue);border:1px solid var(--blue-bd)}
+.bdg-a{background:var(--amber-lt);color:var(--amber);border:1px solid var(--amber-bd)}
+.bdg-r{background:var(--red-lt);color:var(--red);border:1px solid var(--red-bd)}
+
+/* ── COMP BLOCK ── */
+.comp{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:16px 20px;font-family:var(--mono);font-size:13px;line-height:2;overflow-x:auto;margin:12px 0;white-space:pre-wrap;word-break:break-word}
+.comp .em{color:var(--blue);font-weight:600}
+.comp .cm{color:#9ca3af;font-size:11px}
+
+/* ── MATRIX ── */
+.mx-outer{display:inline-flex;align-items:center;gap:3px;font-family:var(--mono)}
+.mx-bkt{font-size:44px;color:#9ca3af;font-weight:100;line-height:1;user-select:none}
+.mx-grid{display:grid;gap:3px}
+.mx-c{background:var(--chip);border:1px solid var(--border);padding:6px 12px;font-size:13px;text-align:center;border-radius:4px;min-width:52px;transition:background .2s}
+.mx-c.b{background:var(--blue-lt);color:var(--blue);border-color:var(--blue-bd)}
+.mx-c.g{background:var(--green-lt);color:var(--green);border-color:var(--green-bd)}
+.mx-c.r{background:var(--red-lt);color:var(--red);border-color:var(--red-bd)}
+.mx-c.a{background:var(--amber-lt);color:var(--amber);border-color:var(--amber-bd)}
+.mx-label{font-family:var(--mono);font-size:11px;color:var(--gray);text-align:center;margin-top:4px}
+.mx-wrap{display:inline-block;text-align:center;margin:4px 8px}
+
+/* ── HEAT MAP ── */
+.hm-wrap{overflow-x:auto;margin:16px 0}
+.hm-table{border-collapse:separate;border-spacing:4px;font-family:var(--mono);font-size:12px}
+.hm-h{font-weight:600;color:var(--gray);font-size:11px;padding:4px 8px;text-align:center}
+.hm-rl{font-weight:600;color:var(--gray);font-size:11px;padding:4px 10px 4px 0;text-align:right;white-space:nowrap}
+.hm-c{padding:10px 14px;border-radius:6px;text-align:center;min-width:72px;transition:transform .15s}
+.hm-c:hover{transform:scale(1.06)}
+
+/* ── PROB BARS ── */
+.prob-list{display:flex;flex-direction:column;gap:7px;margin:16px 0}
+.prob-row{display:flex;align-items:center;gap:10px}
+.prob-lbl{font-family:var(--mono);font-size:12px;font-weight:500;color:#374151;min-width:68px;text-align:right}
+.prob-track{flex:1;background:var(--chip);border-radius:4px;height:22px;overflow:hidden}
+.prob-fill{height:100%;border-radius:4px;transition:width .6s cubic-bezier(.4,0,.2,1);display:flex;align-items:center;padding-left:8px}
+.prob-fill.c{background:var(--green)}
+.prob-fill.w{background:var(--red)}
+.prob-fill.n{background:var(--blue)}
+.prob-val{font-family:var(--mono);font-size:11px;font-weight:600;color:#fff;white-space:nowrap}
+.prob-pct{font-family:var(--mono);font-size:11px;color:var(--gray);min-width:32px}
+
+/* ── GRAD FLOW ── */
+.grad-flow{display:flex;flex-direction:column;gap:0;margin:20px 0;max-width:520px}
+.gf-node{display:flex;align-items:center;gap:14px;padding:12px 18px;background:#fff;border:1px solid var(--border);border-radius:var(--r)}
+.gf-lbl{font-family:var(--mono);font-size:13px;font-weight:600;color:#111;min-width:76px}
+.gf-desc{font-size:13px;color:var(--gray)}
+.gf-arr{text-align:center;padding:2px 0 2px 22px;color:#d1d5db;font-size:18px;line-height:1}
+
+/* ── UPDATE CARDS ── */
+.upd-card{border:1px solid var(--border);border-radius:10px;padding:22px;margin-top:20px}
+.upd-title{font-family:var(--mono);font-size:13px;font-weight:700;color:#111;margin-bottom:3px}
+.upd-desc{font-size:13px;color:var(--gray);margin-bottom:16px;line-height:1.6}
+.upd-cols{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px}
+.upd-ch{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.1em;color:var(--gray);text-transform:uppercase;text-align:center;margin-bottom:6px}
+
+/* ── ITER VIEWER ── */
+.iter-btns{display:flex;gap:6px;margin-bottom:20px;flex-wrap:wrap}
+.iter-btn{font-family:var(--mono);font-size:12px;font-weight:500;padding:7px 16px;border-radius:6px;border:1px solid var(--border);background:var(--chip);color:#374151;cursor:pointer;transition:all .15s}
+.iter-btn:hover{border-color:var(--blue);color:var(--blue);background:var(--blue-lt)}
+.iter-btn.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.iter-panel{display:none}
+.iter-panel.vis{display:block}
+.loss-num{font-family:var(--mono);font-size:38px;font-weight:700;letter-spacing:-.02em}
+.loss-r{color:var(--red)} .loss-a{color:var(--amber)} .loss-g{color:var(--green)}
+
+/* ── SUMMARY BOX ── */
+.sum-box{background:var(--green-lt);border:1px solid var(--green-bd);border-radius:var(--r);padding:18px 22px;margin-top:20px}
+.sum-box p{font-size:14px;color:#14532d;line-height:1.7}
+
+/* ── CLOSING ── */
+.closing{border:2px solid var(--blue);border-radius:12px;padding:44px;text-align:center;margin-top:64px}
+.closing-q{font-size:24px;font-weight:700;color:#111;line-height:1.3;margin-bottom:16px;font-style:italic}
+.closing-p{font-size:15px;color:#374151;max-width:520px;margin:0 auto;line-height:1.75}
+
+/* ── DIVIDER ── */
+.div-strip{display:flex;align-items:center;gap:16px;padding:16px 0}
+.div-line{flex:1;height:1px;background:var(--border)}
+.div-tag{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--blue);letter-spacing:.12em;text-transform:uppercase;white-space:nowrap}
+
+/* ── MISC ── */
+.muted{font-size:13px;color:#9ca3af;font-style:italic;margin-top:10px}
+.enc-blk{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 16px;font-family:var(--mono);font-size:13px;margin:8px 0}
+.enc-lbl{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--gray);margin-bottom:4px;font-weight:600}
+.stat-row{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}
+.stat{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:12px 18px;text-align:center}
+.stat-n{font-family:var(--mono);font-size:22px;font-weight:700;color:var(--blue);display:block}
+.stat-l{font-size:12px;color:var(--gray);margin-top:2px}
+.pred-banner{background:var(--red-lt);border:1px solid var(--red-bd);border-radius:10px;padding:20px 24px;display:flex;gap:28px;align-items:center;flex-wrap:wrap;margin:16px 0}
+.pred-item{text-align:center}
+.pred-lbl{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.1em;color:#9ca3af;text-transform:uppercase;margin-bottom:4px}
+.pred-val{font-family:var(--mono);font-size:17px;font-weight:700}
+.loss-tbl{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:13px;margin:10px 0}
+.loss-tbl td{padding:7px 12px;border-bottom:1px solid var(--chip)}
+.loss-tbl tr.act td{background:var(--amber-lt);font-weight:600}
+.compare-row{display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--chip)}
+.compare-row:last-child{border-bottom:none}
+.cmp-tok{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--gray)}
+.cmp-b{font-family:var(--mono);font-size:12px;color:#374151}
+.cmp-a{font-family:var(--mono);font-size:12px;color:var(--blue);font-weight:600}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav id="nav">
+  <span class="nav-logo">ATTENTION — END TO END</span>
+  <div class="nav-tabs">
+    <a class="nav-tab on" href="#s1" data-s="1">Setup</a>
+    <a class="nav-tab" href="#s2" data-s="2">Forward Pass</a>
+    <a class="nav-tab" href="#s3" data-s="3">Backward Pass</a>
+    <a class="nav-tab" href="#s4" data-s="4">Training</a>
+    <a class="nav-tab" href="#s5" data-s="5">Convergence</a>
+  </div>
+</nav>
+<div id="pbar-wrap"><div id="pbar"></div></div>
+
+<!-- HERO -->
+<div class="wrap">
+  <div class="hero">
+    <div class="hero-tag">Complete Walkthrough · Real Numbers · No Hand-Waving</div>
+    <h1 class="hero-h">How Attention Works<br><span>End to End</span></h1>
+    <p class="hero-sub">From six sentences to a trained language model. Every matrix multiply. Every gradient. Every weight update. Class 5th intuition, PhD depth.</p>
+    <div class="hero-chips">
+      <span class="chip chip-green">22 tokens</span>
+      <span class="chip chip-blue">4 training iterations</span>
+      <span class="chip chip-amber">5 weight matrices</span>
+      <span class="chip chip-red">Loss 1.772 → 0.580</span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PHASE 1 — SETUP
+═══════════════════════════════════════════════════════════ -->
+<div id="s1" class="wrap section">
+  <div class="sec-tag">Phase 1</div>
+  <h2 class="sec-h">Setup &amp; Data Preparation</h2>
+  <p class="sec-sub">Before any math happens, we need data, a vocabulary, and a way to turn words into numbers the network can actually do arithmetic on.</p>
+
+  <!-- 1.1 CORPUS -->
+  <div class="step" id="step11">
+    <div class="step-lbl">Step 1.1 — The Corpus</div>
+    <h3 class="step-h">Six sentences. This is the entire universe the model will learn from.</h3>
+    <p class="step-p">In real GPT training this would be the entire internet — billions of documents scraped over years. We use 6 sentences so you can trace every single number without losing the thread.</p>
+    <div class="sent-list">
+      <div class="sent-card"><span class="sent-num">1</span><span class="sent-txt">I love pizza</span></div>
+      <div class="sent-card"><span class="sent-num">2</span><span class="sent-txt">You love burgers</span></div>
+      <div class="sent-card"><span class="sent-num">3</span><span class="sent-txt">She loves pizza</span></div>
+      <div class="sent-card"><span class="sent-num">4</span><span class="sent-txt">The cat chased the mouse</span></div>
+      <div class="sent-card"><span class="sent-num">5</span><span class="sent-txt">The dog chased the cat because it was fast</span></div>
+      <div class="sent-card"><span class="sent-num">6</span><span class="sent-txt">He hated broccoli but loved cake</span></div>
+    </div>
+    <div class="stat-row">
+      <div class="stat"><span class="stat-n">6</span><div class="stat-l">sentences</div></div>
+      <div class="stat"><span class="stat-n">28</span><div class="stat-l">total tokens</div></div>
+      <div class="stat"><span class="stat-n">22</span><div class="stat-l">unique tokens</div></div>
+      <div class="stat"><span class="stat-n">23</span><div class="stat-l">training pairs</div></div>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">The model learns entirely from examples. No rules. No grammar book. No one tells it what a verb is. It discovers patterns purely by seeing which word tends to follow which other words. The corpus is the only teacher.</p>
+    </div>
+  </div>
+
+  <!-- 1.2 TRAINING PAIRS -->
+  <div class="step" id="step12">
+    <div class="step-lbl">Step 1.2 — Training Pairs</div>
+    <h3 class="step-h">GPT never sees a full sentence. It sees millions of fill-in-the-blank tasks.</h3>
+    <p class="step-p">Each sentence gets broken into input→target pairs at every position. Shown everything up to position <em>n</em>, the model must predict token <em>n+1</em>.</p>
+    <div class="pairs-example">
+      <div class="pairs-example-h">Sentence 1: "I love pizza" → 2 pairs</div>
+      <div class="pair-row"><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Input</span><span class="tok s">I</span><span class="arr">→</span><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Target</span><span class="tgt">love</span></div>
+      <div class="pair-row" style="margin-top:6px"><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Input</span><span class="tok s">I</span><span class="tok v">love</span><span class="arr">→</span><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Target</span><span class="tgt">pizza</span></div>
+    </div>
+    <div class="pairs-example">
+      <div class="pairs-example-h">Sentence 2: "You love burgers" → 2 pairs</div>
+      <div class="pair-row"><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Input</span><span class="tok s">You</span><span class="arr">→</span><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Target</span><span class="tgt">love</span></div>
+      <div class="pair-row" style="margin-top:6px"><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Input</span><span class="tok s">You</span><span class="tok v">love</span><span class="arr">→</span><span style="font-family:var(--mono);font-size:11px;color:var(--gray);min-width:44px">Target</span><span class="tgt">burgers</span></div>
+    </div>
+    <p class="step-p" style="margin-top:16px">All 23 training pairs — from all 6 sentences:</p>
+    <div class="tbl-wrap scroll-y">
+      <table>
+        <thead><tr><th>#</th><th>Input Sequence</th><th>Target</th><th>From</th></tr></thead>
+        <tbody>
+          <tr class="hl"><td class="mono">1</td><td><span class="tok s">I</span></td><td><span class="tgt">love</span></td><td class="mono">S1</td></tr>
+          <tr><td class="mono">2</td><td><span class="tok s">I</span> <span class="tok v">love</span></td><td><span class="tgt">pizza</span></td><td class="mono">S1</td></tr>
+          <tr class="hl"><td class="mono">3</td><td><span class="tok s">You</span></td><td><span class="tgt">love</span></td><td class="mono">S2</td></tr>
+          <tr><td class="mono">4</td><td><span class="tok s">You</span> <span class="tok v">love</span></td><td><span class="tgt">burgers</span></td><td class="mono">S2</td></tr>
+          <tr><td class="mono">5</td><td><span class="tok s">She</span></td><td><span class="tgt">loves</span></td><td class="mono">S3</td></tr>
+          <tr><td class="mono">6</td><td><span class="tok s">She</span> <span class="tok v">loves</span></td><td><span class="tgt">pizza</span></td><td class="mono">S3</td></tr>
+          <tr><td class="mono">7</td><td><span class="tok">The</span></td><td><span class="tgt">cat</span></td><td class="mono">S4</td></tr>
+          <tr><td class="mono">8</td><td><span class="tok">The</span> <span class="tok">cat</span></td><td><span class="tgt">chased</span></td><td class="mono">S4</td></tr>
+          <tr><td class="mono">9</td><td><span class="tok">The cat chased</span></td><td><span class="tgt">the</span></td><td class="mono">S4</td></tr>
+          <tr><td class="mono">10</td><td><span class="tok">The cat chased the</span></td><td><span class="tgt">mouse</span></td><td class="mono">S4</td></tr>
+          <tr><td class="mono">11</td><td><span class="tok">The</span></td><td><span class="tgt">dog</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">12</td><td><span class="tok">The dog</span></td><td><span class="tgt">chased</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">13</td><td><span class="tok">The dog chased</span></td><td><span class="tgt">the</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">14</td><td><span class="tok">The dog chased the</span></td><td><span class="tgt">cat</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">15</td><td><span class="tok">The dog chased the cat</span></td><td><span class="tgt">because</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">16</td><td><span class="tok">... the cat because</span></td><td><span class="tgt">it</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">17</td><td><span class="tok">... because it</span></td><td><span class="tgt">was</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">18</td><td><span class="tok">... it was</span></td><td><span class="tgt">fast</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">19</td><td><span class="tok s">He</span></td><td><span class="tgt">hated</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">20</td><td><span class="tok s">He</span> <span class="tok v">hated</span></td><td><span class="tgt">broccoli</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">21</td><td><span class="tok s">He hated</span> <span class="tok f">broccoli</span></td><td><span class="tgt">but</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">22</td><td><span class="tok">He hated broccoli but</span></td><td><span class="tgt">loved</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">23</td><td><span class="tok">... but loved</span></td><td><span class="tgt">cake</span></td><td class="mono">S6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="step-p" style="background:var(--amber-lt);border:1px solid var(--amber-bd);border-radius:var(--r);padding:12px 16px;font-size:14px">
+      <strong>Notice rows 1 and 3</strong> — <span class="tok s">I</span> → <span class="tgt">love</span> and <span class="tok s">You</span> → <span class="tgt">love</span>. Same target, different subjects. The model will learn that subjects are often followed by <em>love</em>. Nobody programmed that rule. It emerges.
+    </p>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">This is called next-token prediction. The model is never told what language IS. It is only ever asked: given these words, what comes next? After billions of such examples it builds an internal representation of grammar, facts, and even reasoning — purely as a side effect of predicting the next word well.</p>
+    </div>
+  </div>
+
+  <!-- 1.3 VOCABULARY -->
+  <div class="step" id="step13">
+    <div class="step-lbl">Step 1.3 — Vocabulary</div>
+    <h3 class="step-h">Every unique word gets a unique integer ID. Language becomes math.</h3>
+    <p class="step-p">We scan every sentence, collect every unique word, sort them, and assign sequential integers. Neural networks cannot do arithmetic on strings — only on numbers.</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Word</th><th>ID</th><th>Category</th><th>Appears in</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">I</td><td class="mono bdg bdg-b">1</td><td><span class="bdg bdg-b">subject</span></td><td class="mono">S1</td></tr>
+          <tr><td class="mono">You</td><td class="mono bdg bdg-b">2</td><td><span class="bdg bdg-b">subject</span></td><td class="mono">S2</td></tr>
+          <tr><td class="mono">She</td><td class="mono bdg bdg-b">3</td><td><span class="bdg bdg-b">subject</span></td><td class="mono">S3</td></tr>
+          <tr><td class="mono">He</td><td class="mono bdg bdg-b">4</td><td><span class="bdg bdg-b">subject</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">The</td><td class="mono">5</td><td><span class="bdg">article</span></td><td class="mono">S4, S5</td></tr>
+          <tr><td class="mono">cat</td><td class="mono">6</td><td><span class="bdg">noun</span></td><td class="mono">S4, S5</td></tr>
+          <tr><td class="mono">dog</td><td class="mono">7</td><td><span class="bdg">noun</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">mouse</td><td class="mono">8</td><td><span class="bdg">noun</span></td><td class="mono">S4</td></tr>
+          <tr><td class="mono">love</td><td class="mono bdg bdg-g">9</td><td><span class="bdg bdg-g">verb</span></td><td class="mono">S1, S2</td></tr>
+          <tr><td class="mono">loves</td><td class="mono bdg bdg-g">10</td><td><span class="bdg bdg-g">verb</span></td><td class="mono">S3</td></tr>
+          <tr><td class="mono">loved</td><td class="mono bdg bdg-g">11</td><td><span class="bdg bdg-g">verb</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">hated</td><td class="mono bdg bdg-g">12</td><td><span class="bdg bdg-g">verb</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">chased</td><td class="mono bdg bdg-g">13</td><td><span class="bdg bdg-g">verb</span></td><td class="mono">S4, S5</td></tr>
+          <tr><td class="mono">pizza</td><td class="mono bdg bdg-a">14</td><td><span class="bdg bdg-a">food</span></td><td class="mono">S1, S3</td></tr>
+          <tr><td class="mono">burgers</td><td class="mono bdg bdg-a">15</td><td><span class="bdg bdg-a">food</span></td><td class="mono">S2</td></tr>
+          <tr><td class="mono">broccoli</td><td class="mono bdg bdg-a">16</td><td><span class="bdg bdg-a">food</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">cake</td><td class="mono bdg bdg-a">17</td><td><span class="bdg bdg-a">food</span></td><td class="mono">S6</td></tr>
+          <tr><td class="mono">because</td><td class="mono">18</td><td><span class="bdg">conjunction</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">it</td><td class="mono">19</td><td><span class="bdg">pronoun</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">was</td><td class="mono">20</td><td><span class="bdg">verb</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">fast</td><td class="mono">21</td><td><span class="bdg">adjective</span></td><td class="mono">S5</td></tr>
+          <tr><td class="mono">but</td><td class="mono">22</td><td><span class="bdg">conjunction</span></td><td class="mono">S6</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="step-p">Encoding examples — sentences become integer arrays:</p>
+    <div class="enc-blk"><div class="enc-lbl">Sentence 1</div>"I love pizza" → [1, 9, 14]</div>
+    <div class="enc-blk"><div class="enc-lbl">Sentence 5</div>"The dog chased the cat because it was fast" → [5, 7, 13, 5, 6, 18, 19, 20, 21]</div>
+    <p class="muted">Real GPT uses ~50,257 tokens including subwords — so "loved" might become "love" + "d". We use whole words for clarity.</p>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">The token ID (integer 9 for "love") is not meaningful for arithmetic. Asking: is 9 close to 10 (loves)? The answer is yes — they differ by 1 — but that's an accident of ordering, not semantics. We need a richer representation. That's embeddings.</p>
+    </div>
+  </div>
+
+  <!-- 1.4 EMBEDDINGS -->
+  <div class="step" id="step14">
+    <div class="step-lbl">Step 1.4 — Embedding Matrix E</div>
+    <h3 class="step-h">Token IDs become coordinate vectors. These coordinates are what the model actually learns.</h3>
+    <p class="step-p">The embedding matrix E has one row per token and two columns (our embedding dimension = 2). Initialized randomly. During training these coordinates shift until similar words live close together in this space.</p>
+
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Token</th><th>ID</th><th style="color:var(--blue)">E[0]</th><th style="color:var(--blue)">E[1]</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">I</td><td class="mono">1</td><td class="mono" style="color:var(--blue)">0.20</td><td class="mono" style="color:var(--blue)">0.70</td></tr>
+          <tr><td class="mono">You</td><td class="mono">2</td><td class="mono" style="color:var(--blue)">0.30</td><td class="mono" style="color:var(--blue)">0.60</td></tr>
+          <tr><td class="mono">She</td><td class="mono">3</td><td class="mono" style="color:var(--blue)">0.50</td><td class="mono" style="color:var(--blue)">0.40</td></tr>
+          <tr><td class="mono">He</td><td class="mono">4</td><td class="mono" style="color:var(--blue)">0.80</td><td class="mono" style="color:var(--blue)">0.20</td></tr>
+          <tr><td class="mono">The</td><td class="mono">5</td><td class="mono" style="color:var(--blue)">0.10</td><td class="mono" style="color:var(--blue)">0.90</td></tr>
+          <tr><td class="mono">cat</td><td class="mono">6</td><td class="mono" style="color:var(--blue)">0.60</td><td class="mono" style="color:var(--blue)">0.30</td></tr>
+          <tr><td class="mono">dog</td><td class="mono">7</td><td class="mono" style="color:var(--blue)">0.70</td><td class="mono" style="color:var(--blue)">0.50</td></tr>
+          <tr><td class="mono">mouse</td><td class="mono">8</td><td class="mono" style="color:var(--blue)">0.40</td><td class="mono" style="color:var(--blue)">0.80</td></tr>
+          <tr><td class="mono">love</td><td class="mono">9</td><td class="mono" style="color:var(--blue)">0.10</td><td class="mono" style="color:var(--blue)">0.30</td></tr>
+          <tr><td class="mono">loves</td><td class="mono">10</td><td class="mono" style="color:var(--blue)">0.20</td><td class="mono" style="color:var(--blue)">0.40</td></tr>
+          <tr><td class="mono">loved</td><td class="mono">11</td><td class="mono" style="color:var(--blue)">0.30</td><td class="mono" style="color:var(--blue)">0.50</td></tr>
+          <tr><td class="mono">hated</td><td class="mono">12</td><td class="mono" style="color:var(--blue)">0.80</td><td class="mono" style="color:var(--blue)">0.10</td></tr>
+          <tr><td class="mono">chased</td><td class="mono">13</td><td class="mono" style="color:var(--blue)">0.90</td><td class="mono" style="color:var(--blue)">0.10</td></tr>
+          <tr><td class="mono">pizza</td><td class="mono">14</td><td class="mono" style="color:var(--blue)">0.90</td><td class="mono" style="color:var(--blue)">0.40</td></tr>
+          <tr><td class="mono">burgers</td><td class="mono">15</td><td class="mono" style="color:var(--blue)">0.80</td><td class="mono" style="color:var(--blue)">0.50</td></tr>
+          <tr><td class="mono">broccoli</td><td class="mono">16</td><td class="mono" style="color:var(--blue)">0.70</td><td class="mono" style="color:var(--blue)">0.10</td></tr>
+          <tr><td class="mono">cake</td><td class="mono">17</td><td class="mono" style="color:var(--blue)">0.60</td><td class="mono" style="color:var(--blue)">0.80</td></tr>
+          <tr><td class="mono">because</td><td class="mono">18</td><td class="mono" style="color:var(--blue)">0.20</td><td class="mono" style="color:var(--blue)">0.80</td></tr>
+          <tr><td class="mono">it</td><td class="mono">19</td><td class="mono" style="color:var(--blue)">0.30</td><td class="mono" style="color:var(--blue)">0.70</td></tr>
+          <tr><td class="mono">was</td><td class="mono">20</td><td class="mono" style="color:var(--blue)">0.40</td><td class="mono" style="color:var(--blue)">0.60</td></tr>
+          <tr><td class="mono">fast</td><td class="mono">21</td><td class="mono" style="color:var(--blue)">0.50</td><td class="mono" style="color:var(--blue)">0.30</td></tr>
+          <tr><td class="mono">but</td><td class="mono">22</td><td class="mono" style="color:var(--blue)">0.60</td><td class="mono" style="color:var(--blue)">0.20</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- SVG SCATTER -->
+    <p class="step-p" style="margin-top:24px">Plotting all 22 tokens using E[0] as x and E[1] as y — completely random right now:</p>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:20px;overflow-x:auto;margin:12px 0">
+      <svg viewBox="0 0 520 320" width="520" height="320" style="display:block;max-width:100%;font-family:'JetBrains Mono',monospace">
+        <!-- grid -->
+        <line x1="60" y1="20" x2="60" y2="270" stroke="#e5e7eb" stroke-width="1"/>
+        <line x1="60" y1="270" x2="500" y2="270" stroke="#e5e7eb" stroke-width="1"/>
+        <line x1="60" y1="270" x2="60" y2="20" stroke="#e5e7eb" stroke-width="1"/>
+        <!-- grid lines -->
+        <line x1="60" y1="220" x2="500" y2="220" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="60" y1="170" x2="500" y2="170" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="60" y1="120" x2="500" y2="120" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="60" y1="70" x2="500" y2="70" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="148" y1="20" x2="148" y2="270" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="236" y1="20" x2="236" y2="270" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="324" y1="20" x2="324" y2="270" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <line x1="412" y1="20" x2="412" y2="270" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,4"/>
+        <!-- axis labels -->
+        <text x="60" y="288" font-size="10" fill="#9ca3af" text-anchor="middle">0</text>
+        <text x="148" y="288" font-size="10" fill="#9ca3af" text-anchor="middle">0.25</text>
+        <text x="236" y="288" font-size="10" fill="#9ca3af" text-anchor="middle">0.50</text>
+        <text x="324" y="288" font-size="10" fill="#9ca3af" text-anchor="middle">0.75</text>
+        <text x="412" y="288" font-size="10" fill="#9ca3af" text-anchor="middle">1.00</text>
+        <text x="52" y="274" font-size="10" fill="#9ca3af" text-anchor="end">0</text>
+        <text x="52" y="224" font-size="10" fill="#9ca3af" text-anchor="end">.25</text>
+        <text x="52" y="174" font-size="10" fill="#9ca3af" text-anchor="end">.50</text>
+        <text x="52" y="124" font-size="10" fill="#9ca3af" text-anchor="end">.75</text>
+        <text x="52" y="74" font-size="10" fill="#9ca3af" text-anchor="end">1.0</text>
+        <text x="280" y="308" font-size="10" fill="#6b7280" text-anchor="middle">E[0] — dimension 0</text>
+        <text x="16" y="145" font-size="10" fill="#6b7280" text-anchor="middle" transform="rotate(-90,16,145)">E[1] — dimension 1</text>
+        <!-- scale: x = 60 + E0*440, y = 270 - E1*250 -->
+        <!-- subjects: #2563eb -->
+        <circle cx="148" cy="95" r="5" fill="#2563eb" opacity=".85"/><text x="152" y="90" font-size="9" fill="#2563eb">I</text>
+        <circle cx="192" cy="120" r="5" fill="#2563eb" opacity=".85"/><text x="196" y="115" font-size="9" fill="#2563eb">You</text>
+        <circle cx="280" cy="170" r="5" fill="#2563eb" opacity=".85"/><text x="284" y="165" font-size="9" fill="#2563eb">She</text>
+        <circle cx="412" cy="220" r="5" fill="#2563eb" opacity=".85"/><text x="416" y="215" font-size="9" fill="#2563eb">He</text>
+        <!-- verbs: #16a34a -->
+        <circle cx="104" cy="195" r="5" fill="#16a34a" opacity=".85"/><text x="108" y="190" font-size="9" fill="#16a34a">love</text>
+        <circle cx="148" cy="170" r="5" fill="#16a34a" opacity=".85"/><text x="152" y="165" font-size="9" fill="#16a34a">loves</text>
+        <circle cx="192" cy="145" r="5" fill="#16a34a" opacity=".85"/><text x="196" y="140" font-size="9" fill="#16a34a">loved</text>
+        <circle cx="412" cy="245" r="5" fill="#16a34a" opacity=".85"/><text x="416" y="240" font-size="9" fill="#16a34a">hated</text>
+        <circle cx="456" cy="245" r="5" fill="#16a34a" opacity=".85"/><text x="460" y="240" font-size="9" fill="#16a34a">chased</text>
+        <!-- food: #d97706 -->
+        <circle cx="456" cy="170" r="5" fill="#d97706" opacity=".85"/><text x="460" y="165" font-size="9" fill="#d97706">pizza</text>
+        <circle cx="412" cy="145" r="5" fill="#d97706" opacity=".85"/><text x="416" y="140" font-size="9" fill="#d97706">burgers</text>
+        <circle cx="368" cy="245" r="5" fill="#d97706" opacity=".85"/><text x="372" y="240" font-size="9" fill="#d97706">broccoli</text>
+        <circle cx="324" cy="70" r="5" fill="#d97706" opacity=".85"/><text x="328" y="65" font-size="9" fill="#d97706">cake</text>
+        <!-- other: #9ca3af -->
+        <circle cx="104" cy="45" r="4" fill="#9ca3af"/><text x="108" y="42" font-size="8" fill="#9ca3af">The</text>
+        <circle cx="324" cy="195" r="4" fill="#9ca3af"/><text x="328" y="190" font-size="8" fill="#9ca3af">cat</text>
+        <circle cx="368" cy="145" r="4" fill="#9ca3af"/><text x="372" y="140" font-size="8" fill="#9ca3af">dog</text>
+        <circle cx="236" cy="70" r="4" fill="#9ca3af"/><text x="240" y="65" font-size="8" fill="#9ca3af">mouse</text>
+        <circle cx="148" cy="70" r="4" fill="#9ca3af"/><text x="152" y="65" font-size="8" fill="#9ca3af">because</text>
+        <circle cx="192" cy="95" r="4" fill="#9ca3af"/><text x="196" y="90" font-size="8" fill="#9ca3af">it</text>
+        <circle cx="236" cy="120" r="4" fill="#9ca3af"/><text x="240" y="115" font-size="8" fill="#9ca3af">was</text>
+        <circle cx="280" cy="195" r="4" fill="#9ca3af"/><text x="284" y="190" font-size="8" fill="#9ca3af">fast</text>
+        <circle cx="324" cy="220" r="4" fill="#9ca3af"/><text x="328" y="215" font-size="8" fill="#9ca3af">but</text>
+      </svg>
+      <!-- legend -->
+      <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-family:var(--mono);font-size:11px">
+        <span style="color:#2563eb">● subjects (I, You, She, He)</span>
+        <span style="color:#16a34a">● verbs (love, loves, loved, hated, chased)</span>
+        <span style="color:#d97706">● food (pizza, burgers, broccoli, cake)</span>
+        <span style="color:#9ca3af">● other</span>
+      </div>
+    </div>
+    <p class="muted">These positions are completely random right now. After training, similar words drift toward each other. love and loves will be close. pizza and burgers will cluster together.</p>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Real GPT-3 uses 12,288 dimensions. We use 2 so you can draw them. The math is identical — just bigger. Each dimension alone is meaningless. It is the DIRECTION and DISTANCE between word vectors that encodes meaning. king - man + woman ≈ queen in this space — not because anyone designed it, but because gradient descent discovered that geometry was useful for prediction.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PHASE 2 — FORWARD PASS
+═══════════════════════════════════════════════════════════ -->
+<div id="s2" class="wrap section">
+  <div class="sec-tag">Phase 2</div>
+  <h2 class="sec-h">Forward Pass</h2>
+  <p class="sec-sub">Training example: Input sequence <strong>I love pizza</strong>, predicting the next token after <strong>I</strong> (correct answer: <strong>love</strong>). We will trace every single number.</p>
+
+  <!-- 2.1 EMBED -->
+  <div class="step" id="step21">
+    <div class="step-lbl">Step 2.1 — Embed all tokens</div>
+    <h3 class="step-h">Look up all three embedding rows simultaneously. This is the input to the attention block.</h3>
+    <p class="step-p">Unlike RNNs which processed one token at a time, Transformers take ALL tokens at once. Three tokens enter the attention block as a 3×2 matrix.</p>
+    <div class="comp">
+e(I)     = row 1  of E = <span class="em">[0.20, 0.70]</span>
+e(love)  = row 9  of E = <span class="em">[0.10, 0.30]</span>
+e(pizza) = row 14 of E = <span class="em">[0.90, 0.40]</span>
+
+E_input [3×2] =
+  ⎡ 0.20  0.70 ⎤  ← I
+  ⎢ 0.10  0.30 ⎥  ← love
+  ⎣ 0.90  0.40 ⎦  ← pizza
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Transformers process all tokens in parallel via matrix multiply — one operation, all tokens at once. RNNs had to process them left to right, forgetting early context as they went. This parallelism is why Transformers train 100× faster and handle long-range dependencies so much better.</p>
+    </div>
+  </div>
+
+<div class="step" id="weight-shapes-explainer">
+  <div class="step-lbl">Step 2.1b — Weight Matrix Shapes</div>
+  <h3 class="step-h">Why are Wq, Wk, Wv each [2&times;2]? Every dimension is a deliberate choice.</h3>
+
+  <p class="step-p">The shape formula is simple — but each dimension has a different origin:</p>
+
+  <div class="comp" style="margin:16px 0">
+Wq shape = [<span class="em">embedding_dim</span> &times; <span style="color:var(--green);font-weight:600">head_dim</span>]
+In our case: embedding_dim = 2,  head_dim = 2  &rarr;  shape [2 &times; 2]
+  </div>
+
+  <div class="tbl-wrap" style="margin:20px 0">
+    <table>
+      <thead>
+        <tr><th>Model</th><th>Embedding dim</th><th>Num heads</th><th>Head dim</th><th>Wq/Wk/Wv shape</th><th>Q params per layer</th></tr>
+      </thead>
+      <tbody>
+        <tr style="background:var(--green-lt)"><td class="mono"><strong>Our toy model</strong></td><td class="mono">2</td><td class="mono">1</td><td class="mono">2</td><td class="mono">[2&times;2]</td><td class="mono"><strong>4</strong></td></tr>
+        <tr><td class="mono">GPT-2 Small</td><td class="mono">768</td><td class="mono">12</td><td class="mono">64</td><td class="mono">[768&times;64]</td><td class="mono">49,152</td></tr>
+        <tr style="background:var(--amber-lt)"><td class="mono">GPT-4 (est.)</td><td class="mono">12,288</td><td class="mono">96</td><td class="mono">128</td><td class="mono">[12288&times;128]</td><td class="mono">1,572,864</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ROWS -->
+  <div style="margin:24px 0 12px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="background:var(--blue);color:#fff;border-radius:20px;padding:2px 12px;font-size:12px;font-weight:700;font-family:var(--mono)">ROWS = embedding_dim</span>
+      <span style="font-weight:600;font-size:15px">Forced — must match your input vector size</span>
+    </div>
+    <p class="step-p">If your embeddings are 2D, the weight matrix must have 2 rows. You cannot multiply a [1&times;2] vector by a [3&times;X] matrix — the inner dimensions must match. This is not a choice. It is linear algebra.</p>
+    <div class="comp">
+e(I)  = [0.20, 0.70]   &larr; shape [1 &times; <span class="em">2</span>]
+Wq    = [[0.40, 0.10],  &larr; shape [<span class="em">2</span> &times; 2]
+         [0.20, 0.80]]
+e(I) &times; Wq  = valid &check;   (inner dims both <span class="em">2</span>)
+    </div>
+  </div>
+
+  <!-- COLS -->
+  <div style="margin:24px 0 12px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="background:var(--green);color:#fff;border-radius:20px;padding:2px 12px;font-size:12px;font-weight:700;font-family:var(--mono)">COLS = head_dim</span>
+      <span style="font-weight:600;font-size:15px">Your choice — a hyperparameter</span>
+    </div>
+    <p class="step-p">Columns are a design decision. More columns = richer Q/K/V representations = more expressive attention = more parameters = slower training. GPT-4 uses 128 columns per head. We use 2 — enough to demonstrate the math, small enough to compute by hand.</p>
+  </div>
+
+  <!-- NUM HEADS -->
+  <div style="margin:24px 0 12px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="background:var(--amber);color:#fff;border-radius:20px;padding:2px 12px;font-size:12px;font-weight:700;font-family:var(--mono)">NUM HEADS = independent (Wq, Wk, Wv) copies</span>
+    </div>
+    <p class="step-p">GPT-4 has 96 attention heads. Each head has its OWN Wq, Wk, Wv. Nobody assigns roles — they emerge from training.</p>
+    <div class="comp">
+Head  1:  Wq&sup1;, Wk&sup1;, Wv&sup1;  &rarr;  "What is the subject doing?"
+Head  2:  Wq&sup2;, Wk&sup2;, Wv&sup2;  &rarr;  "What does 'it' refer to?"
+Head 47:  Wq&sup4;&sup7;, Wk&sup4;&sup7;, Wv&sup4;&sup7;  &rarr;  "What tense is the verb?"
+<span class="cm">&larr; roles emerge from training data, never hand-assigned</span>
+    </div>
+  </div>
+
+  <!-- Wo -->
+  <div style="margin:24px 0 12px">
+    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+      <span style="background:#7c3aed;color:#fff;border-radius:20px;padding:2px 12px;font-size:12px;font-weight:700;font-family:var(--mono)">Wo shape = [num_heads &times; head_dim &times; embedding_dim]</span>
+    </div>
+    <p class="step-p">Wo projects the concatenated head outputs back to embedding_dim size. With 1 head and head_dim=2, Wo = [2&times;2]. With 96 heads and head_dim=128: Wo = [12288&times;12288]. This matrix alone has 150 million parameters.</p>
+    <div class="comp">
+Our model:  Wo = [1&times;2 &times; 2] = <span class="em">[2&times;2]</span>           &rarr;  4 parameters
+GPT-4 est:  Wo = [96&times;128 &times; 12288] = <span class="em">[12288&times;12288]</span>  &rarr;  150,994,944 parameters
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="sum-box" style="margin:24px 0">
+    <div style="font-weight:700;font-size:14px;color:#15803d;margin-bottom:10px">Shape Rules — Quick Reference</div>
+    <div class="comp" style="background:#fff;border-color:var(--green-bd);font-size:13px">
+Wq = Wk = Wv :  [<span class="em">embedding_dim</span> &times; <span style="color:var(--green);font-weight:600">head_dim</span>]   &mdash; rows forced, cols chosen
+Wo            :  [total_head_dim &times; <span class="em">embedding_dim</span>]   &mdash; projects back to embedding size
+E (embedding) :  [vocab_size &times; <span class="em">embedding_dim</span>]   &mdash; one row per token
+
+<span style="color:var(--green);font-weight:600">In our model: all are [2&times;2] because embedding_dim = head_dim = 2</span>
+    </div>
+  </div>
+
+  <div class="why">
+    <div class="why-lbl">Why GPT-4 is expensive — by the numbers</div>
+    <p class="why-p">96 heads &times; 3 matrices (Q, K, V) &times; [12288&times;128] = <strong>452 million parameters</strong> just in the attention projection matrices of ONE layer. GPT-4 has 120 layers. That is <strong>54 billion parameters in QKV alone</strong> — before counting Wo, feedforward layers, or embeddings. Every shape decision you see in our toy [2&times;2] model scales by exactly the same formula.</p>
+  </div>
+</div>
+
+  <!-- 2.2 Q -->
+  <div class="step" id="step22">
+    <div class="step-lbl">Step 2.2 — Compute Query matrix Q</div>
+    <h3 class="step-h">Q = E_input × Wq. Each token asks: "what am I looking for in my context?"</h3>
+    <p class="step-p">Wq is a 2×2 learned weight matrix. Initial values (random):</p>
+    <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin:16px 0">
+      <div>
+        <div class="mx-wrap">
+          <div class="mx-outer">
+            <span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c">0.4</div><div class="mx-c">0.1</div>
+              <div class="mx-c">0.2</div><div class="mx-c">0.8</div>
+            </div>
+            <span class="mx-bkt">]</span>
+          </div>
+          <div class="mx-label">Wq [2×2]</div>
+        </div>
+      </div>
+    </div>
+    <p class="step-p">Full computation — every multiplication term visible:</p>
+    <div class="comp">
+Q_I     = [0.20, 0.70] × Wq
+        = [(0.20×0.4)+(0.70×0.2),  (0.20×0.1)+(0.70×0.8)]
+        = [0.08+0.14,               0.02+0.56]
+        = <span class="em">[0.22, 0.58]</span>
+
+Q_love  = [0.10, 0.30] × Wq
+        = [(0.10×0.4)+(0.30×0.2),  (0.10×0.1)+(0.30×0.8)]
+        = [0.04+0.06,               0.01+0.24]
+        = <span class="em">[0.10, 0.25]</span>
+
+Q_pizza = [0.90, 0.40] × Wq
+        = [(0.90×0.4)+(0.40×0.2),  (0.90×0.1)+(0.40×0.8)]
+        = [0.36+0.08,               0.09+0.32]
+        = <span class="em">[0.44, 0.41]</span>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Q is not stored anywhere in the model. It is computed fresh every forward pass by multiplying the embedding by Wq. Wq is a learned matrix — it teaches tokens HOW to form questions. Initially random. After training: pronouns learn to ask about nearby nouns. Verbs learn to ask about their subjects. The question structure emerges from data.</p>
+    </div>
+  </div>
+
+  <!-- 2.3 K -->
+  <div class="step" id="step23">
+    <div class="step-lbl">Step 2.3 — Compute Key matrix K</div>
+    <h3 class="step-h">K = E_input × Wk. Each token advertises: "here is what I have to offer."</h3>
+    <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin:16px 0">
+      <div>
+        <div class="mx-wrap">
+          <div class="mx-outer">
+            <span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c">0.3</div><div class="mx-c">0.5</div>
+              <div class="mx-c">0.7</div><div class="mx-c">0.1</div>
+            </div>
+            <span class="mx-bkt">]</span>
+          </div>
+          <div class="mx-label">Wk [2×2]</div>
+        </div>
+      </div>
+    </div>
+    <div class="comp">
+K_I     = [0.20, 0.70] × Wk
+        = [(0.20×0.3)+(0.70×0.7),  (0.20×0.5)+(0.70×0.1)]
+        = [0.06+0.49,               0.10+0.07]
+        = <span class="em">[0.55, 0.17]</span>
+
+K_love  = [0.10, 0.30] × Wk
+        = [(0.10×0.3)+(0.30×0.7),  (0.10×0.5)+(0.30×0.1)]
+        = [0.03+0.21,               0.05+0.03]
+        = <span class="em">[0.24, 0.08]</span>
+
+K_pizza = [0.90, 0.40] × Wk
+        = [(0.90×0.3)+(0.40×0.7),  (0.90×0.5)+(0.40×0.1)]
+        = [0.27+0.28,               0.45+0.04]
+        = <span class="em">[0.55, 0.49]</span>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">K tells other tokens: here is what I offer. When token X forms Q and token Y offers K, the dot product Q·K measures compatibility — does what X is looking for match what Y is advertising? High dot product = high relevance = more attention weight.</p>
+    </div>
+  </div>
+
+  <!-- 2.4 V -->
+  <div class="step" id="step24">
+    <div class="step-lbl">Step 2.4 — Compute Value matrix V</div>
+    <h3 class="step-h">V = E_input × Wv. This is the actual payload — what a token sends when attended to.</h3>
+    <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;margin:16px 0">
+      <div>
+        <div class="mx-wrap">
+          <div class="mx-outer">
+            <span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c">0.2</div><div class="mx-c">0.9</div>
+              <div class="mx-c">0.4</div><div class="mx-c">0.6</div>
+            </div>
+            <span class="mx-bkt">]</span>
+          </div>
+          <div class="mx-label">Wv [2×2]</div>
+        </div>
+      </div>
+    </div>
+    <div class="comp">
+V_I     = [0.20, 0.70] × Wv
+        = [(0.20×0.2)+(0.70×0.4),  (0.20×0.9)+(0.70×0.6)]
+        = [0.04+0.28,               0.18+0.42]
+        = <span class="em">[0.32, 0.60]</span>
+
+V_love  = [0.10, 0.30] × Wv
+        = [(0.10×0.2)+(0.30×0.4),  (0.10×0.9)+(0.30×0.6)]
+        = [0.02+0.12,               0.09+0.18]
+        = <span class="em">[0.14, 0.27]</span>
+
+V_pizza = [0.90, 0.40] × Wv
+        = [(0.90×0.2)+(0.40×0.4),  (0.90×0.9)+(0.40×0.6)]
+        = [0.18+0.16,               0.81+0.24]
+        = <span class="em">[0.34, 1.05]</span>
+    </div>
+    <p class="step-p"><strong>Full QKV summary:</strong></p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Token</th><th>Q vector</th><th>K vector</th><th>V vector</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">I</td><td class="mono" style="color:var(--blue)">[0.22, 0.58]</td><td class="mono" style="color:var(--green)">[0.55, 0.17]</td><td class="mono" style="color:var(--amber)">[0.32, 0.60]</td></tr>
+          <tr><td class="mono">love</td><td class="mono" style="color:var(--blue)">[0.10, 0.25]</td><td class="mono" style="color:var(--green)">[0.24, 0.08]</td><td class="mono" style="color:var(--amber)">[0.14, 0.27]</td></tr>
+          <tr><td class="mono">pizza</td><td class="mono" style="color:var(--blue)">[0.44, 0.41]</td><td class="mono" style="color:var(--green)">[0.55, 0.49]</td><td class="mono" style="color:var(--amber)">[0.34, 1.05]</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Q and K determine WHO to listen to. V determines WHAT you hear when you listen. All three computed from the same embedding but through different learned matrices. This split is what makes attention so flexible — you can learn to ask sharp questions (Q), advertise specific features (K), and send rich context (V) all independently.</p>
+    </div>
+  </div>
+
+  <!-- 2.5 ATTENTION SCORES -->
+  <div class="step" id="step25">
+    <div class="step-lbl">Step 2.5 — Attention Scores</div>
+    <h3 class="step-h">Every token scores against every token: Q·K dot products. This is the O(n²) operation.</h3>
+    <p class="step-p">9 dot products for 3 tokens. (In GPT-4 with 8,192 tokens: 67 million dot products per head.)</p>
+    <div class="comp">
+score(I→I)         = Q_I·K_I     = (0.22×0.55)+(0.58×0.17) = 0.121+0.099 = <span class="em">0.220</span>
+score(I→love)      = Q_I·K_love  = (0.22×0.24)+(0.58×0.08) = 0.053+0.046 = <span class="em">0.099</span>
+score(I→pizza)     = Q_I·K_pizza = (0.22×0.55)+(0.58×0.49) = 0.121+0.284 = <span class="em">0.405</span>
+
+score(love→I)      = Q_love·K_I     = (0.10×0.55)+(0.25×0.17) = 0.055+0.043 = <span class="em">0.098</span>
+score(love→love)   = Q_love·K_love  = (0.10×0.24)+(0.25×0.08) = 0.024+0.020 = <span class="em">0.044</span>
+score(love→pizza)  = Q_love·K_pizza = (0.10×0.55)+(0.25×0.49) = 0.055+0.123 = <span class="em">0.178</span>
+
+score(pizza→I)     = Q_pizza·K_I     = (0.44×0.55)+(0.41×0.17) = 0.242+0.070 = <span class="em">0.312</span>
+score(pizza→love)  = Q_pizza·K_love  = (0.44×0.24)+(0.41×0.08) = 0.106+0.033 = <span class="em">0.139</span>
+score(pizza→pizza) = Q_pizza·K_pizza = (0.44×0.55)+(0.41×0.49) = 0.242+0.201 = <span class="em">0.443</span>
+    </div>
+    <p class="step-p" style="margin-top:16px">Scale by √2 = 1.414 to prevent softmax saturation:</p>
+    <div class="hm-wrap">
+      <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:8px">Raw scores ÷ √2 (scaled) — darker = stronger attention signal</p>
+      <table class="hm-table">
+        <thead>
+          <tr>
+            <th class="hm-h"></th>
+            <th class="hm-h">→ I</th>
+            <th class="hm-h">→ love</th>
+            <th class="hm-h">→ pizza</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="hm-rl">I asks</td>
+            <td class="hm-c" style="background:#fde68a">0.156</td>
+            <td class="hm-c" style="background:#fef9ee">0.070</td>
+            <td class="hm-c" style="background:#f59e0b;color:#fff">0.286</td>
+          </tr>
+          <tr>
+            <td class="hm-rl">love asks</td>
+            <td class="hm-c" style="background:#fef9ee">0.069</td>
+            <td class="hm-c" style="background:#fff">0.031</td>
+            <td class="hm-c" style="background:#fef3c7">0.126</td>
+          </tr>
+          <tr>
+            <td class="hm-rl">pizza asks</td>
+            <td class="hm-c" style="background:#fcd34d">0.221</td>
+            <td class="hm-c" style="background:#fef9ee">0.098</td>
+            <td class="hm-c" style="background:#d97706;color:#fff">0.313</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why divide by √2?</div>
+      <p class="why-p">Dot products grow with embedding dimension. GPT-3 has 128-dim heads — scores could reach hundreds. Large scores push softmax to 0%/100%, killing gradients (nothing to learn from). Dividing by √dim keeps scores in a stable range. This is not magic — it is the same reason you normalize when dimensions are large.</p>
+    </div>
+  </div>
+
+  <!-- 2.6 SOFTMAX + MASK -->
+  <div class="step" id="step26">
+    <div class="step-lbl">Step 2.6 — Causal Mask + Softmax</div>
+    <h3 class="step-h">Mask future tokens. Then softmax converts scores to attention weights — each row sums to 1.0.</h3>
+    <p class="step-p">Causal masking prevents the model from seeing future tokens. Token I cannot see love or pizza yet — we mask those to -∞ (which becomes 0 after softmax).</p>
+    <div class="hm-wrap">
+      <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:8px">Attention weights after softmax — each row sums to 1.0</p>
+      <table class="hm-table">
+        <thead>
+          <tr>
+            <th class="hm-h"></th>
+            <th class="hm-h">→ I</th>
+            <th class="hm-h">→ love</th>
+            <th class="hm-h">→ pizza</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td class="hm-rl">I attends to</td>
+            <td class="hm-c" style="background:#d97706;color:#fff;font-weight:600">1.000</td>
+            <td class="hm-c" style="background:#f3f4f6;color:#9ca3af">masked</td>
+            <td class="hm-c" style="background:#f3f4f6;color:#9ca3af">masked</td>
+          </tr>
+          <tr>
+            <td class="hm-rl">love attends to</td>
+            <td class="hm-c" style="background:#fcd34d">0.510</td>
+            <td class="hm-c" style="background:#fde68a">0.490</td>
+            <td class="hm-c" style="background:#f3f4f6;color:#9ca3af">masked</td>
+          </tr>
+          <tr>
+            <td class="hm-rl">pizza attends to</td>
+            <td class="hm-c" style="background:#fef3c7">0.340</td>
+            <td class="hm-c" style="background:#fef9ee">0.270</td>
+            <td class="hm-c" style="background:#f59e0b;color:#fff">0.390</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="step-p" style="margin-top:12px">Interpretation of each row:</p>
+    <div class="comp">
+I     → forced to attend only to itself (no past context, row sum = 1.0)
+love  → splits evenly: I (51%) and itself (49%). Barely a preference yet.
+pizza → self-focus (39%), I (34%), love (27%). All three visible — no mask.
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Causal masking prevents cheating during training. When predicting the word after "I", the model must not see that "love" is already there. This mask enforces that. At inference time this happens naturally — future tokens simply do not exist yet.</p>
+    </div>
+  </div>
+
+  <!-- 2.7 ATTENTION OUTPUT -->
+  <div class="step" id="step27">
+    <div class="step-lbl">Step 2.7 — Attention Output</div>
+    <h3 class="step-h">Weighted sum of V vectors. Each token collects context from tokens it attended to.</h3>
+    <div class="comp">
+out(I)    = 1.000 × V_I
+          = 1.000 × [0.32, 0.60]
+          = <span class="em">[0.320, 0.600]</span>
+
+out(love) = 0.510×V_I + 0.490×V_love
+          = 0.510×[0.32,0.60] + 0.490×[0.14,0.27]
+          = [0.163, 0.306]   + [0.069, 0.132]
+          = <span class="em">[0.232, 0.438]</span>
+
+out(pizza)= 0.340×V_I + 0.270×V_love + 0.390×V_pizza
+          = 0.340×[0.32,0.60] + 0.270×[0.14,0.27] + 0.390×[0.34,1.05]
+          = [0.109, 0.204]   + [0.038, 0.073]    + [0.133, 0.410]
+          = <span class="em">[0.280, 0.687]</span>
+    </div>
+    <p class="step-p" style="margin-top:16px">Before and after attention — embeddings enriched with context:</p>
+    <div style="margin:12px 0">
+      <div style="display:grid;grid-template-columns:90px 1fr 1fr;gap:10px;padding:8px 0;border-bottom:2px solid var(--border)">
+        <span style="font-family:var(--mono);font-size:10px;color:var(--gray);text-transform:uppercase;letter-spacing:.08em">Token</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--gray);text-transform:uppercase;letter-spacing:.08em">Before (raw embedding)</span>
+        <span style="font-family:var(--mono);font-size:10px;color:var(--blue);text-transform:uppercase;letter-spacing:.08em">After (+ context)</span>
+      </div>
+      <div class="compare-row"><span class="cmp-tok">I</span><span class="cmp-b">[0.20, 0.70]</span><span class="cmp-a">[0.320, 0.600]</span></div>
+      <div class="compare-row"><span class="cmp-tok">love</span><span class="cmp-b">[0.10, 0.30]</span><span class="cmp-a">[0.232, 0.438]</span></div>
+      <div class="compare-row"><span class="cmp-tok">pizza</span><span class="cmp-b">[0.90, 0.40]</span><span class="cmp-a">[0.280, 0.687]</span></div>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">"love" started as [0.10, 0.30]. After attention it is [0.232, 0.438]. It borrowed information from "I". This is how context flows — love now knows something about the subject preceding it. The more a token attends to another, the more that token's V bleeds into the output. This is literally how sentences get meaning.</p>
+    </div>
+  </div>
+
+  <!-- 2.8 OUTPUT + LOSS -->
+  <div class="step" id="step28">
+    <div class="step-lbl">Step 2.8 — Output Layer + Loss</div>
+    <h3 class="step-h">Attention output × Wo → logits → softmax → probabilities → cross-entropy loss.</h3>
+    <p class="step-p">Wo is a [2×22] matrix — two rows (embedding size), 22 columns (one per vocab word). We compute out(I) · Wo to get raw scores for every word.</p>
+    <div class="comp">
+out(I) = [0.320, 0.600]
+
+Logits (5 of 22 shown):
+  love:     (0.320×1.30) + (0.600×0.80) = 0.416 + 0.480 = <span class="em">0.896</span>
+  pizza:    (0.320×2.50) + (0.600×0.60) = 0.800 + 0.360 = <span class="em">1.160</span>
+  burgers:  (0.320×1.00) + (0.600×0.90) = 0.320 + 0.540 = <span class="em">0.860</span>
+  broccoli: (0.320×3.00) + (0.600×0.20) = 0.960 + 0.120 = <span class="em">1.080</span>
+  cake:     (0.320×1.80) + (0.600×0.70) = 0.576 + 0.420 = <span class="em">0.996</span>
+    </div>
+    <p class="step-p" style="margin-top:16px">After softmax over all 22 words — predicted probability distribution:</p>
+    <div class="prob-list">
+      <div class="prob-row">
+        <span class="prob-lbl">pizza</span>
+        <div class="prob-track"><div class="prob-fill w" style="width:22%"><span class="prob-val">WRONG</span></div></div>
+        <span class="prob-pct">22%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-lbl">broccoli</span>
+        <div class="prob-track"><div class="prob-fill n" style="width:21%"></div></div>
+        <span class="prob-pct">21%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-lbl">cake</span>
+        <div class="prob-track"><div class="prob-fill n" style="width:19%"></div></div>
+        <span class="prob-pct">19%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-lbl">love ✓</span>
+        <div class="prob-track"><div class="prob-fill c" style="width:17%"><span class="prob-val">correct</span></div></div>
+        <span class="prob-pct">17%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-lbl">burgers</span>
+        <div class="prob-track"><div class="prob-fill n" style="width:11%"></div></div>
+        <span class="prob-pct">11%</span>
+      </div>
+      <div class="prob-row">
+        <span class="prob-lbl">others</span>
+        <div class="prob-track"><div class="prob-fill n" style="width:10%"></div></div>
+        <span class="prob-pct">10%</span>
+      </div>
+    </div>
+    <div class="pred-banner">
+      <div class="pred-item"><div class="pred-lbl">Predicted</div><div class="pred-val" style="color:var(--red)">pizza</div></div>
+      <div class="pred-item"><div class="pred-lbl">Correct</div><div class="pred-val" style="color:var(--green)">love</div></div>
+      <div class="pred-item"><div class="pred-lbl">P(love)</div><div class="pred-val" style="color:var(--amber)">17%</div></div>
+      <div class="pred-item"><div class="pred-lbl">Loss</div><div class="pred-val" style="color:var(--red);font-size:26px">1.772</div></div>
+    </div>
+    <p class="step-p">Loss = -log(P(correct)) = -log(0.17) = 1.772. What this scale means:</p>
+    <table class="loss-tbl">
+      <tbody>
+        <tr><td class="mono">love at 90%</td><td class="mono">Loss = 0.105</td><td style="color:var(--green);font-size:13px">barely surprised</td></tr>
+        <tr><td class="mono">love at 50%</td><td class="mono">Loss = 0.693</td><td style="color:var(--amber);font-size:13px">uncertain</td></tr>
+        <tr class="act"><td class="mono">love at 17%</td><td class="mono">Loss = 1.772</td><td style="color:var(--red);font-size:13px">← we are here, very surprised</td></tr>
+        <tr><td class="mono">love at  1%</td><td class="mono">Loss = 4.605</td><td style="color:var(--red);font-size:13px">completely wrong</td></tr>
+      </tbody>
+    </table>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Cross-entropy loss measures how surprised the model is by the correct answer. We gave love 17% while pizza got 22%. Very surprised. Loss = 1.772. This single number is the entire training signal — everything in backpropagation flows backwards from this number.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PHASE 3 — BACKWARD PASS
+═══════════════════════════════════════════════════════════ -->
+<div id="s3" class="wrap section">
+  <div class="sec-tag">Phase 3</div>
+  <h2 class="sec-h">Backward Pass</h2>
+  <p class="sec-sub">Loss = 1.772. The model said pizza when it should have said love. Backpropagation now asks: which weights caused this mistake, and by how much? Every matrix gets nudged.</p>
+
+  <!-- 3.1 GRADIENT FLOW -->
+  <div class="step" id="step31">
+    <div class="step-lbl">Step 3.1 — Gradient Flow</div>
+    <h3 class="step-h">The loss flows backwards through every weight that participated in the mistake.</h3>
+    <div class="comp" style="margin:16px 0">weight_new = weight_old − (learning_rate × gradient)
+learning_rate = 0.1</div>
+    <p class="step-p">The gradient flows backwards through the network in this order:</p>
+    <div class="grad-flow">
+      <div class="gf-node" style="background:var(--red-lt);border-color:var(--red-bd)">
+        <span class="gf-lbl" style="color:var(--red)">LOSS</span>
+        <span class="gf-desc">1.772 — the signal everything flows from</span>
+      </div>
+      <div class="gf-arr">↓</div>
+      <div class="gf-node">
+        <span class="gf-lbl">Wo</span>
+        <span class="gf-desc">output weights — fixes which vocab words score too high or low</span>
+      </div>
+      <div class="gf-arr">↓</div>
+      <div class="gf-node">
+        <span class="gf-lbl">Wv</span>
+        <span class="gf-desc">value matrix — fixes what payload tokens send when attended to</span>
+      </div>
+      <div class="gf-arr">↓</div>
+      <div class="gf-node">
+        <span class="gf-lbl">Wk</span>
+        <span class="gf-desc">key matrix — fixes how tokens advertise themselves</span>
+      </div>
+      <div class="gf-arr">↓</div>
+      <div class="gf-node">
+        <span class="gf-lbl">Wq</span>
+        <span class="gf-desc">query matrix — fixes what questions tokens ask</span>
+      </div>
+      <div class="gf-arr">↓</div>
+      <div class="gf-node">
+        <span class="gf-lbl">E</span>
+        <span class="gf-desc">embedding matrix — fixes where words live in coordinate space</span>
+      </div>
+    </div>
+    <div class="why">
+      <div class="why-lbl">Why this matters</div>
+      <p class="why-p">Backprop uses the chain rule from calculus. Each weight only needs to know one thing: how much did the final loss change when I changed slightly? This is the gradient. It does not need to understand the full computation — just its local rate of change. This is why gradients flow correctly through hundreds of layers.</p>
+    </div>
+  </div>
+
+  <!-- 3.2 WEIGHT UPDATES -->
+  <div class="step" id="step32">
+    <div class="step-lbl">Step 3.2 — Weight Updates</div>
+    <h3 class="step-h">Every matrix updated. Before and after shown with exact numbers.</h3>
+
+    <!-- Wo -->
+    <div class="upd-card">
+      <div class="upd-title">Wo — Output Projection [2×22]</div>
+      <div class="upd-desc">Converts attention outputs to vocabulary scores. The love column needs to go UP. The pizza column needs to go DOWN.</div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Column (word)</th><th>Before</th><th>Gradient</th><th>After (−0.1×grad)</th><th>Change</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">love</td><td class="mono">[1.300, 0.800]</td><td class="mono">[-0.050, -0.030]</td><td class="mono" style="color:var(--green)">[1.305, 0.803]</td><td><span class="bdg bdg-g">↑ UP</span></td></tr>
+            <tr><td class="mono">pizza</td><td class="mono">[2.500, 0.600]</td><td class="mono">[+0.040, +0.020]</td><td class="mono" style="color:var(--red)">[2.496, 0.598]</td><td><span class="bdg bdg-r">↓ DOWN</span></td></tr>
+            <tr><td class="mono">broccoli</td><td class="mono">[3.000, 0.200]</td><td class="mono">[+0.035, +0.015]</td><td class="mono" style="color:var(--red)">[2.997, 0.199]</td><td><span class="bdg bdg-r">↓ DOWN</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted" style="margin-top:8px">Next forward pass: love gets a higher raw score. pizza and broccoli get slightly lower. The model is ~0.5% smarter about this one example.</p>
+    </div>
+
+    <!-- Wv -->
+    <div class="upd-card">
+      <div class="upd-title">Wv — Value Matrix [2×2]</div>
+      <div class="upd-desc">Controls what payload each token sends. If V vectors were better shaped, the attention output would carry more useful information into the prediction.</div>
+      <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:12px 0">
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c">0.200</div><div class="mx-c">0.900</div>
+                <div class="mx-c">0.400</div><div class="mx-c">0.600</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">Before</div>
+          </div>
+        </div>
+        <div style="font-size:24px;color:#d1d5db">→</div>
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c r">0.199</div><div class="mx-c r">0.898</div>
+                <div class="mx-c r">0.399</div><div class="mx-c r">0.599</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">After</div>
+          </div>
+        </div>
+      </div>
+      <p class="muted">When I is attended to next time, it sends a slightly different payload. Small now — meaningful after thousands of iterations.</p>
+    </div>
+
+    <!-- Wk -->
+    <div class="upd-card">
+      <div class="upd-title">Wk — Key Matrix [2×2]</div>
+      <div class="upd-desc">Controls how each token advertises itself. pizza was getting too much attention — Wk adjustments reduce pizza's key values so it attracts less Q·K score.</div>
+      <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:12px 0">
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c">0.300</div><div class="mx-c">0.500</div>
+                <div class="mx-c">0.700</div><div class="mx-c">0.100</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">Before</div>
+          </div>
+        </div>
+        <div style="font-size:24px;color:#d1d5db">→</div>
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c r">0.298</div><div class="mx-c r">0.499</div>
+                <div class="mx-c">0.700</div><div class="mx-c r">0.098</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">After</div>
+          </div>
+        </div>
+      </div>
+      <p class="muted">Token I now advertises itself slightly differently. Other tokens computing Q·K_I get a slightly different score next pass.</p>
+    </div>
+
+    <!-- Wq -->
+    <div class="upd-card">
+      <div class="upd-title">Wq — Query Matrix [2×2]</div>
+      <div class="upd-desc">Controls what question each token asks. I was pointing toward pizza — Wq adjustments redirect I's query toward love-like keys.</div>
+      <div style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:12px 0">
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c">0.400</div><div class="mx-c">0.100</div>
+                <div class="mx-c">0.200</div><div class="mx-c">0.800</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">Before</div>
+          </div>
+        </div>
+        <div style="font-size:24px;color:#d1d5db">→</div>
+        <div>
+          <div class="mx-wrap">
+            <div class="mx-outer"><span class="mx-bkt">[</span>
+              <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+                <div class="mx-c r">0.397</div><div class="mx-c">0.100</div>
+                <div class="mx-c r">0.199</div><div class="mx-c r">0.799</div>
+              </div><span class="mx-bkt">]</span></div>
+            <div class="mx-label">After</div>
+          </div>
+        </div>
+      </div>
+      <p class="muted">Next time I forms a Query, it points in a slightly different direction. It asks a slightly more useful question.</p>
+    </div>
+
+    <!-- E -->
+    <div class="upd-card">
+      <div class="upd-title">E — Embedding Matrix (3 updated rows)</div>
+      <div class="upd-desc">Only embedding rows for tokens that appeared in this training example get updated. All other tokens untouched this batch.</div>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Token</th><th>Before</th><th>Gradient</th><th>After</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">I (row 1)</td><td class="mono">[0.200, 0.700]</td><td class="mono">[+0.010, -0.010]</td><td class="mono" style="color:var(--blue)">[0.199, 0.701]</td></tr>
+            <tr><td class="mono">love (row 9)</td><td class="mono">[0.100, 0.300]</td><td class="mono">[+0.010, +0.110]</td><td class="mono" style="color:var(--blue)">[0.099, 0.289]</td></tr>
+            <tr><td class="mono">pizza (row 14)</td><td class="mono">[0.900, 0.400]</td><td class="mono">[-0.010, +0.010]</td><td class="mono" style="color:var(--blue)">[0.901, 0.401]</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">Words that appear together shift toward each other in embedding space. Over millions of examples love and pizza drift close because they co-occur. Grammar, syntax, and meaning emerge as geometry.</p>
+    </div>
+
+    <div class="sum-box">
+      <p><strong>One forward pass. One backward pass. 5 weight matrices updated.</strong><br>
+      Wq, Wk, Wv, Wo, E — all nudged toward making "love" score higher next time.<br>
+      This is one training step. GPT-3 ran approximately 300 billion of them.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PHASE 4 — ITERATIONS
+═══════════════════════════════════════════════════════════ -->
+<div id="s4" class="wrap section">
+  <div class="sec-tag">Phase 4</div>
+  <h2 class="sec-h">Training Iterations</h2>
+  <p class="sec-sub">Same training example — Input: I, Target: love — run four times. Each time: full forward pass with updated weights, compute loss, backprop, update again. Watch "love" climb.</p>
+
+  <div class="step" id="step41">
+    <div class="step-lbl">Step 4.1 — Iteration Viewer</div>
+    <h3 class="step-h">Click to explore each iteration. Watch Wq shift. Watch loss fall.</h3>
+
+    <div class="iter-btns">
+      <button class="iter-btn on" onclick="setIter(1)">Iteration 1</button>
+      <button class="iter-btn" onclick="setIter(2)">Iteration 2</button>
+      <button class="iter-btn" onclick="setIter(3)">Iteration 3</button>
+      <button class="iter-btn" onclick="setIter(4)">Iteration 4</button>
+    </div>
+
+    <!-- ITER 1 -->
+    <div class="iter-panel vis" id="ip1">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;flex-wrap:wrap;margin-bottom:20px">
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Wq at iteration 1</p>
+          <div class="mx-outer"><span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c">0.400</div><div class="mx-c">0.100</div>
+              <div class="mx-c">0.200</div><div class="mx-c">0.800</div>
+            </div><span class="mx-bkt">]</span></div>
+        </div>
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Loss</p>
+          <span class="loss-num loss-r">1.772</span>
+        </div>
+      </div>
+      <div class="prob-list">
+        <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" data-w="22" style="width:0%"></div></div><span class="prob-pct">22%</span></div>
+        <div class="prob-row"><span class="prob-lbl">broccoli</span><div class="prob-track"><div class="prob-fill n" data-w="21" style="width:0%"></div></div><span class="prob-pct">21%</span></div>
+        <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" data-w="19" style="width:0%"></div></div><span class="prob-pct">19%</span></div>
+        <div class="prob-row"><span class="prob-lbl">love ✓</span><div class="prob-track"><div class="prob-fill c" data-w="17" style="width:0%"><span class="prob-val">17%</span></div></div><span class="prob-pct">17%</span></div>
+        <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill n" data-w="11" style="width:0%"></div></div><span class="prob-pct">11%</span></div>
+        <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" data-w="10" style="width:0%"></div></div><span class="prob-pct">10%</span></div>
+      </div>
+      <div class="why"><div class="why-lbl">What happened</div><p class="why-p">All weights random. Model has no knowledge. pizza wins at 22% by pure accident — it happens to have a higher initial Wo column. loss = 1.772.</p></div>
+    </div>
+
+    <!-- ITER 2 -->
+    <div class="iter-panel" id="ip2">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:20px">
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Wq at iteration 2</p>
+          <div class="mx-outer"><span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c r">0.397</div><div class="mx-c">0.100</div>
+              <div class="mx-c r">0.199</div><div class="mx-c r">0.799</div>
+            </div><span class="mx-bkt">]</span></div>
+        </div>
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Loss</p>
+          <span class="loss-num loss-a">1.427</span>
+        </div>
+      </div>
+      <div class="prob-list">
+        <div class="prob-row"><span class="prob-lbl">love ✓</span><div class="prob-track"><div class="prob-fill c" data-w="24" style="width:0%"><span class="prob-val">24% — leading!</span></div></div><span class="prob-pct">24%</span></div>
+        <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" data-w="21" style="width:0%"></div></div><span class="prob-pct">21%</span></div>
+        <div class="prob-row"><span class="prob-lbl">broccoli</span><div class="prob-track"><div class="prob-fill n" data-w="18" style="width:0%"></div></div><span class="prob-pct">18%</span></div>
+        <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" data-w="17" style="width:0%"></div></div><span class="prob-pct">17%</span></div>
+        <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill n" data-w="12" style="width:0%"></div></div><span class="prob-pct">12%</span></div>
+        <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" data-w="8" style="width:0%"></div></div><span class="prob-pct">8%</span></div>
+      </div>
+      <div class="why"><div class="why-lbl">What happened</div><p class="why-p">Wq[0][0] dropped from 0.400 to 0.397. Tiny shift in how I forms its query. love climbs to 24% — now the leader. Loss dropped by 0.345. The direction is right.</p></div>
+    </div>
+
+    <!-- ITER 3 -->
+    <div class="iter-panel" id="ip3">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:20px">
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Wq at iteration 3</p>
+          <div class="mx-outer"><span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c r">0.394</div><div class="mx-c r">0.099</div>
+              <div class="mx-c r">0.198</div><div class="mx-c r">0.798</div>
+            </div><span class="mx-bkt">]</span></div>
+        </div>
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Loss</p>
+          <span class="loss-num loss-a">0.968</span>
+        </div>
+      </div>
+      <div class="prob-list">
+        <div class="prob-row"><span class="prob-lbl">love ✓</span><div class="prob-track"><div class="prob-fill c" data-w="38" style="width:0%"><span class="prob-val">38%</span></div></div><span class="prob-pct">38%</span></div>
+        <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" data-w="19" style="width:0%"></div></div><span class="prob-pct">19%</span></div>
+        <div class="prob-row"><span class="prob-lbl">broccoli</span><div class="prob-track"><div class="prob-fill n" data-w="14" style="width:0%"></div></div><span class="prob-pct">14%</span></div>
+        <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" data-w="13" style="width:0%"></div></div><span class="prob-pct">13%</span></div>
+        <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill n" data-w="11" style="width:0%"></div></div><span class="prob-pct">11%</span></div>
+        <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" data-w="5" style="width:0%"></div></div><span class="prob-pct">5%</span></div>
+      </div>
+      <div class="why"><div class="why-lbl">What happened</div><p class="why-p">love pulls ahead clearly at 38%. Loss is under 1.0 for the first time. The model is now more right than wrong on this example. pizza's lead is gone.</p></div>
+    </div>
+
+    <!-- ITER 4 -->
+    <div class="iter-panel" id="ip4">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:20px">
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Wq at iteration 4</p>
+          <div class="mx-outer"><span class="mx-bkt">[</span>
+            <div class="mx-grid" style="grid-template-columns:1fr 1fr">
+              <div class="mx-c g">0.391</div><div class="mx-c g">0.099</div>
+              <div class="mx-c g">0.197</div><div class="mx-c g">0.797</div>
+            </div><span class="mx-bkt">]</span></div>
+        </div>
+        <div>
+          <p style="font-family:var(--mono);font-size:11px;color:var(--gray);margin-bottom:10px;text-transform:uppercase;letter-spacing:.08em">Loss</p>
+          <span class="loss-num loss-g">0.580</span>
+        </div>
+      </div>
+      <div class="prob-list">
+        <div class="prob-row"><span class="prob-lbl">love ✓</span><div class="prob-track"><div class="prob-fill c" data-w="56" style="width:0%"><span class="prob-val">56% — dominant</span></div></div><span class="prob-pct">56%</span></div>
+        <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" data-w="16" style="width:0%"></div></div><span class="prob-pct">16%</span></div>
+        <div class="prob-row"><span class="prob-lbl">broccoli</span><div class="prob-track"><div class="prob-fill n" data-w="10" style="width:0%"></div></div><span class="prob-pct">10%</span></div>
+        <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" data-w="9" style="width:0%"></div></div><span class="prob-pct">9%</span></div>
+        <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill n" data-w="7" style="width:0%"></div></div><span class="prob-pct">7%</span></div>
+        <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" data-w="2" style="width:0%"></div></div><span class="prob-pct">2%</span></div>
+      </div>
+      <div class="why"><div class="why-lbl">What happened</div><p class="why-p">love at 56%. Loss dropped from 1.772 to 0.580 in just 3 gradient steps. Wq[0][0] shifted from 0.400 to 0.391 — a change of 0.009. That tiny shift, multiplied across every parameter, flipped the prediction entirely.</p></div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════
+     PHASE 5 — CONVERGENCE
+═══════════════════════════════════════════════════════════ -->
+<div id="s5" class="wrap section">
+  <div class="sec-tag">Phase 5</div>
+  <h2 class="sec-h">Convergence</h2>
+  <p class="sec-sub">Loss dropping is learning happening. What actually changed? What did the model learn from four iterations?</p>
+
+  <!-- 5.1 LOSS CURVE -->
+  <div class="step" id="step51">
+    <div class="step-lbl">Step 5.1 — Loss Curve</div>
+    <h3 class="step-h">The loss curve is the training story in a single glance.</h3>
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:24px;margin:16px 0;overflow-x:auto">
+      <svg viewBox="0 0 480 220" width="480" height="220" style="display:block;max-width:100%;font-family:'JetBrains Mono',monospace">
+        <!-- grid -->
+        <line x1="60" y1="20" x2="60" y2="180" stroke="#e5e7eb" stroke-width="1"/>
+        <line x1="60" y1="180" x2="460" y2="180" stroke="#e5e7eb" stroke-width="1"/>
+        <!-- grid lines y -->
+        <line x1="60" y1="140" x2="460" y2="140" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="60" y1="100" x2="460" y2="100" stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="60" y1="60"  x2="460" y2="60"  stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,3"/>
+        <line x1="60" y1="20"  x2="460" y2="20"  stroke="#f3f4f6" stroke-width="1" stroke-dasharray="4,3"/>
+        <!-- y axis labels: y=180 is 0, y=20 is 2.0. scale: y = 180 - (val/2)*160 -->
+        <text x="50" y="184" font-size="10" fill="#9ca3af" text-anchor="end">0</text>
+        <text x="50" y="144" font-size="10" fill="#9ca3af" text-anchor="end">0.5</text>
+        <text x="50" y="104" font-size="10" fill="#9ca3af" text-anchor="end">1.0</text>
+        <text x="50" y="64"  font-size="10" fill="#9ca3af" text-anchor="end">1.5</text>
+        <text x="50" y="24"  font-size="10" fill="#9ca3af" text-anchor="end">2.0</text>
+        <!-- x positions: 4 iterations at x=120, 220, 320, 420 -->
+        <text x="120" y="198" font-size="10" fill="#9ca3af" text-anchor="middle">Iter 1</text>
+        <text x="220" y="198" font-size="10" fill="#9ca3af" text-anchor="middle">Iter 2</text>
+        <text x="320" y="198" font-size="10" fill="#9ca3af" text-anchor="middle">Iter 3</text>
+        <text x="420" y="198" font-size="10" fill="#9ca3af" text-anchor="middle">Iter 4</text>
+        <!-- y axis title -->
+        <text x="14" y="100" font-size="10" fill="#6b7280" text-anchor="middle" transform="rotate(-90,14,100)">Loss</text>
+        <!-- Loss values: 1.772, 1.427, 0.968, 0.580
+             y = 180 - (val/2)*160
+             1.772 → 180-141.8 = 38.2
+             1.427 → 180-114.2 = 65.8
+             0.968 → 180-77.4  = 102.6
+             0.580 → 180-46.4  = 133.6 -->
+        <defs>
+          <linearGradient id="lcgrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stop-color="#dc2626"/>
+            <stop offset="33%" stop-color="#d97706"/>
+            <stop offset="66%" stop-color="#eab308"/>
+            <stop offset="100%" stop-color="#16a34a"/>
+          </linearGradient>
+        </defs>
+        <polyline points="120,38 220,66 320,103 420,134" fill="none" stroke="url(#lcgrad)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <!-- dots -->
+        <circle cx="120" cy="38"  r="5" fill="#dc2626"/>
+        <circle cx="220" cy="66"  r="5" fill="#d97706"/>
+        <circle cx="320" cy="103" r="5" fill="#eab308"/>
+        <circle cx="420" cy="134" r="5" fill="#16a34a"/>
+        <!-- labels -->
+        <text x="120" y="28" font-size="10" fill="#dc2626" text-anchor="middle" font-weight="600">1.772</text>
+        <text x="220" y="56" font-size="10" fill="#d97706" text-anchor="middle" font-weight="600">1.427</text>
+        <text x="320" y="93" font-size="10" fill="#d97706" text-anchor="middle" font-weight="600">0.968</text>
+        <text x="420" y="124" font-size="10" fill="#16a34a" text-anchor="middle" font-weight="600">0.580</text>
+      </svg>
+    </div>
+    <p class="muted">Real GPT training loss starts around 10-11 and drops to ~1.5-2.0 over weeks on thousands of GPUs. Same curve, vastly larger scale.</p>
+  </div>
+
+  <!-- 5.2 WHAT CHANGED -->
+  <div class="step" id="step52">
+    <div class="step-lbl">Step 5.2 — What the Model Learned</div>
+    <h3 class="step-h">Four weight matrices. Fourteen tiny numbers. The prediction flipped completely.</h3>
+    <p class="step-p">Initial vs final values after 4 iterations:</p>
+    <div class="tbl-wrap">
+      <table>
+        <thead><tr><th>Weight</th><th>Initial</th><th>After 4 iters</th><th>Delta</th><th>Meaning</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">Wq[0][0]</td><td class="mono">0.400</td><td class="mono" style="color:var(--blue)">0.391</td><td class="mono" style="color:var(--red)">-0.009</td><td style="font-size:13px">I asks slightly different questions</td></tr>
+          <tr><td class="mono">Wq[1][1]</td><td class="mono">0.800</td><td class="mono" style="color:var(--blue)">0.797</td><td class="mono" style="color:var(--red)">-0.003</td><td style="font-size:13px">Dimension 2 of queries shifted</td></tr>
+          <tr><td class="mono">Wk[0][0]</td><td class="mono">0.300</td><td class="mono" style="color:var(--blue)">0.292</td><td class="mono" style="color:var(--red)">-0.008</td><td style="font-size:13px">I advertises itself differently</td></tr>
+          <tr><td class="mono">Wv[0][1]</td><td class="mono">0.900</td><td class="mono" style="color:var(--blue)">0.892</td><td class="mono" style="color:var(--red)">-0.008</td><td style="font-size:13px">I sends slightly different payload</td></tr>
+          <tr><td class="mono">Wo_love[0]</td><td class="mono">1.300</td><td class="mono" style="color:var(--green)">1.320</td><td class="mono" style="color:var(--green)">+0.020</td><td style="font-size:13px">love now scores higher</td></tr>
+          <tr><td class="mono">E[love][0]</td><td class="mono">0.100</td><td class="mono" style="color:var(--blue)">0.096</td><td class="mono" style="color:var(--red)">-0.004</td><td style="font-size:13px">love drifted in embedding space</td></tr>
+          <tr><td class="mono">E[pizza][0]</td><td class="mono">0.900</td><td class="mono" style="color:var(--blue)">0.904</td><td class="mono" style="color:var(--green)">+0.004</td><td style="font-size:13px">pizza drifted in embedding space</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="step-p" style="margin-top:16px;background:var(--amber-lt);border:1px solid var(--amber-bd);border-radius:var(--r);padding:14px 18px;font-size:14px">
+      The largest single weight change is <strong>0.020</strong>. These look trivially small. They are. But multiply by <strong>300 billion training examples</strong> and <strong>1.76 trillion parameters</strong> — and trivially small changes accumulate into a model that can write code, explain physics, and pass medical exams.
+    </p>
+  </div>
+
+<div class="section" id="more-pairs">
+  <div class="sec-tag">Phase 4b</div>
+  <h2 class="sec-h">What happens when we train on more pairs?</h2>
+  <p class="sec-sub">We ran 4 iterations on only one pair: [I] &rarr; love. Real GPT trains on all pairs simultaneously. Here are 3 more pairs run through the same forward pass — using the weights after iteration 4.</p>
+
+  <div class="comp" style="margin:20px 0 32px">
+<span class="cm">Weights frozen at iteration 4 values:</span>
+Wq = [[0.391, 0.099], [0.197, 0.797]]
+Wk = [[0.292, 0.499], [0.700, 0.098]]
+Wv = [[0.199, 0.898], [0.399, 0.599]]
+Wo col(love)  = [1.320, 0.803]
+Wo col(pizza) = [2.496, 0.598]
+  </div>
+
+  <!-- PAIR A -->
+<div class="step">
+  <div class="step-lbl">Pair A &mdash; [You] &rarr; love</div>
+  <h3 class="step-h">Second subject, same target. Let's run the full forward pass and see if the model generalises.</h3>
+  <p class="step-p">We now feed the token <strong>[You]</strong> into the exact same network with the same frozen iter-4 weights. The ground-truth next token is still <strong>love</strong>. If the model has learnt anything transferable from training on [I]&rarr;love, we should see <em>love</em> rank higher than pure chance (4.5% for a 22-word vocab).</p>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A1 &mdash; Embed You</div><div class="div-line"></div></div>
+  <p class="step-p">Every token starts as a fixed embedding vector. For <strong>You</strong>:</p>
+  <div class="comp">e(You) = <span class="em">[0.30, 0.60]</span>   <span class="cm">// dim-0 = 0.30, dim-1 = 0.60</span></div>
+  <p class="step-p">How does this compare to <strong>I</strong>? Both are human subjects. Here are their embedding coordinates side-by-side:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>dim-0</th><th>dim-1</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td><span class="bdg bdg-b">I</span></td><td class="mono">0.199</td><td class="mono">0.701</td><td>First-person subject</td></tr>
+      <tr><td><span class="bdg bdg-b">You</span></td><td class="mono">0.300</td><td class="mono">0.600</td><td>Second-person subject</td></tr>
+      <tr><td style="color:var(--amber);font-size:.85em">&Delta;</td><td class="mono" style="color:var(--amber)">+0.101</td><td class="mono" style="color:var(--amber)">-0.101</td><td style="color:var(--amber);font-size:.85em">Small offset &mdash; nearby in space</td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">Why does proximity matter?</div><p class="why-p">Embeddings encode <em>identity and grammatical role</em>. Both I and You are human subjects performing actions, and both appeared in subject position across our mini-corpus. Even from random initialisation, gradient updates nudge them into similar regions of embedding space &mdash; because they precede similar verbs and objects. That proximity is the seed of generalisation: nearby embeddings produce nearby Q, K, V vectors, and therefore similar logit distributions. The model doesn't need to see [You]&rarr;love explicitly to partially transfer what it learnt from [I]&rarr;love.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A2 &mdash; Compute Q_You</div><div class="div-line"></div></div>
+  <p class="step-p">The query vector is computed as <strong>e(You) &times; Wq</strong>. We multiply the 1&times;2 embedding against the 2&times;2 weight matrix row by row:</p>
+  <div class="comp">Q_You = e(You) &times; Wq
+
+Wq = | 0.391  0.099 |
+     | 0.197  0.797 |
+
+dim-0: (0.30 &times; 0.391) + (0.60 &times; 0.197)
+     =  <span class="em">0.117</span>         +  <span class="em">0.118</span>
+     = <span class="em">0.235</span>
+
+dim-1: (0.30 &times; 0.099) + (0.60 &times; 0.797)
+     =  <span class="em">0.030</span>         +  <span class="em">0.478</span>
+     = <span class="em">0.508</span>
+
+Q_You = <span class="em">[0.235, 0.508]</span></div>
+  <p class="step-p">Compare the two subject queries &mdash; similar embeddings produce similar Q vectors because they flow through the same Wq:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>Q[0]</th><th>Q[1]</th><th>&Delta;</th></tr></thead>
+    <tbody>
+      <tr><td><span class="bdg bdg-b">I</span></td><td class="mono">0.220</td><td class="mono">0.580</td><td></td></tr>
+      <tr><td><span class="bdg bdg-b">You</span></td><td class="mono">0.235</td><td class="mono">0.508</td><td></td></tr>
+      <tr><td style="color:var(--amber);font-size:.85em">&Delta;</td><td class="mono" style="color:var(--amber)">+0.015</td><td class="mono" style="color:var(--amber)">-0.072</td><td style="font-size:12px;color:var(--gray)">very similar questions</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A3 &mdash; Compute K_You and V_You</div><div class="div-line"></div></div>
+  <div class="comp">K_You = e(You) &times; Wk
+
+Wk = | 0.292  0.499 |
+     | 0.700  0.098 |
+
+dim-0: (0.30 &times; 0.292) + (0.60 &times; 0.700)
+     =  <span class="em">0.088</span>         +  <span class="em">0.420</span>
+     = <span class="em">0.508</span>
+
+dim-1: (0.30 &times; 0.499) + (0.60 &times; 0.098)
+     =  <span class="em">0.150</span>         +  <span class="em">0.059</span>
+     = <span class="em">0.209</span>
+
+K_You = <span class="em">[0.508, 0.209]</span>
+
+&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;
+
+V_You = e(You) &times; Wv
+
+Wv = | 0.199  0.898 |
+     | 0.399  0.599 |
+
+dim-0: (0.30 &times; 0.199) + (0.60 &times; 0.399)
+     =  <span class="em">0.060</span>         +  <span class="em">0.239</span>
+     = <span class="em">0.299</span>
+
+dim-1: (0.30 &times; 0.898) + (0.60 &times; 0.599)
+     =  <span class="em">0.269</span>         +  <span class="em">0.359</span>
+     = <span class="em">0.628</span>
+
+V_You = <span class="em">[0.299, 0.628]</span></div>
+  <p class="step-p">Compare value vectors &mdash; if a downstream token attends to I or You, it receives nearly the same payload:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>V[0]</th><th>V[1]</th></tr></thead>
+    <tbody>
+      <tr><td><span class="bdg bdg-b">I</span></td><td class="mono">0.320</td><td class="mono">0.600</td></tr>
+      <tr><td><span class="bdg bdg-b">You</span></td><td class="mono">0.299</td><td class="mono">0.628</td></tr>
+      <tr><td style="color:var(--amber);font-size:.85em">&Delta;</td><td class="mono" style="color:var(--amber)">-0.021</td><td class="mono" style="color:var(--amber)">+0.028</td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">K vs V &mdash; two roles of the same token</div><p class="why-p"><strong>K</strong> is the <em>advertisement</em>: it lets other tokens recognise &ldquo;[You] is a human subject.&rdquo; <strong>V</strong> is the <em>payload</em>: when another token decides to attend to [You], this is the information it receives. The near-identical V vectors for I and You mean that any downstream token that attends to either subject receives essentially the same contextual signal &mdash; a direct consequence of proximity in embedding space flowing through the same Wv matrix.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A4 &mdash; Attention (single token, forced to self)</div><div class="div-line"></div></div>
+  <p class="step-p">[You] is the only token. Causal mask blocks any future tokens; no past tokens exist either &mdash; attention is trivially self-attention.</p>
+  <div class="comp"><span class="cm">// Raw dot-product score</span>
+score = Q_You &middot; K_You
+      = (0.235 &times; 0.508) + (0.508 &times; 0.209)
+      =  <span class="em">0.119</span>            +  <span class="em">0.106</span>
+      = <span class="em">0.225</span>
+
+<span class="cm">// Scale by &radic;d_k  (d_k = 2, &radic;2 &asymp; 1.414)</span>
+scaled = 0.225 / 1.414 = <span class="em">0.159</span>
+
+<span class="cm">// Softmax over a single logit is always 1.0</span>
+&alpha;(You&rarr;You) = softmax([0.159]) = <span class="em">1.000</span>
+
+<span class="cm">// Weighted sum of values</span>
+out(You) = 1.000 &times; V_You = <span class="em">[0.299, 0.628]</span></div>
+  <div class="why"><div class="why-lbl">Why single-token softmax is always 1.0</div><p class="why-p">Softmax converts a list of scores into a probability distribution that sums to 1. When there is exactly one score, that distribution has only one entry &mdash; it must equal 1.0 regardless of its magnitude. The token is not &ldquo;choosing&rdquo; to attend to itself; there is simply no one else. Context only enters when earlier tokens are in the sequence.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A5 &mdash; Output Logits</div><div class="div-line"></div></div>
+  <p class="step-p">out(You) = [0.299, 0.628] projected through Wo. Each vocabulary word has a column &mdash; the dot product gives that word's raw logit score:</p>
+  <div class="comp">logit(w) = out(You) &middot; Wo_col(w)
+
+love:
+  (0.299 &times; 1.320) + (0.628 &times; 0.803)
+=  <span class="em">0.395</span>          +  <span class="em">0.504</span>
+= <span class="em">0.899</span>
+
+pizza:
+  (0.299 &times; 2.496) + (0.628 &times; 0.598)
+=  <span class="em">0.746</span>          +  <span class="em">0.375</span>
+= <span class="em">1.121</span>   <span class="cm">// highest &mdash; Wo_pizza still large from init</span>
+
+burgers:
+  (0.299 &times; 1.180) + (0.628 &times; 0.820)
+=  <span class="em">0.353</span>          +  <span class="em">0.515</span>
+= <span class="em">0.868</span>
+
+loves:
+  (0.299 &times; 1.310) + (0.628 &times; 0.801)
+=  <span class="em">0.392</span>          +  <span class="em">0.503</span>
+= <span class="em">0.895</span>
+
+cake:
+  (0.299 &times; 1.800) + (0.628 &times; 0.700)
+=  <span class="em">0.538</span>          +  <span class="em">0.440</span>
+= <span class="em">0.978</span>   <span class="cm">// second-highest</span></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">A6 &mdash; Softmax &rarr; Probabilities</div><div class="div-line"></div></div>
+  <div class="prob-list">
+    <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" style="width:24%"><span class="prob-val">24%</span></div></div><span class="prob-pct">24%</span></div>
+    <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" style="width:20%"><span class="prob-val">20%</span></div></div><span class="prob-pct">20%</span></div>
+    <div class="prob-row"><span class="prob-lbl">love &check;</span><div class="prob-track"><div class="prob-fill c" style="width:18%"><span class="prob-val">18% correct</span></div></div><span class="prob-pct">18%</span></div>
+    <div class="prob-row"><span class="prob-lbl">loves</span><div class="prob-track"><div class="prob-fill n" style="width:17%"><span class="prob-val">17%</span></div></div><span class="prob-pct">17%</span></div>
+    <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill w" style="width:12%"><span class="prob-val">12%</span></div></div><span class="prob-pct">12%</span></div>
+    <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" style="width:9%"><span class="prob-val">9%</span></div></div><span class="prob-pct">9%</span></div>
+  </div>
+  <div class="comp">Loss = &minus;log(P(love)) = &minus;log(0.18) = <span class="em">1.715</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Input</th><th>P(love)</th><th>Loss</th><th>Status</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">[I] &rarr; love</td><td class="mono"><strong>56%</strong></td><td class="mono">0.580</td><td><span class="bdg bdg-g">Trained &mdash; learnt</span></td></tr>
+      <tr><td class="mono">[You] &rarr; love</td><td class="mono"><strong>18%</strong></td><td class="mono">1.715</td><td><span class="bdg bdg-a">Untrained &mdash; partial transfer</span></td></tr>
+      <tr><td class="mono" style="color:var(--gray)">Random baseline</td><td class="mono" style="color:var(--gray)">4.5%</td><td class="mono" style="color:var(--gray)">3.09</td><td><span class="bdg">1/22 uniform</span></td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">Why does pizza still win at 24%?</div><p class="why-p">The Wo column for pizza is [2.496, 0.598] &mdash; that large 2.496 in dim-0 amplifies out(You)[0]=0.299, producing logit 1.121. Only 4 gradient steps have nudged Wo_pizza down, and those steps were driven by [I]&rarr;love alone. They transferred <em>some</em> signal to [You] via the shared V-vector structure, but not enough to suppress pizza. <strong>love at 18% is already 4&times; the 4.5% random floor &mdash; real zero-shot generalisation from nothing more than geometric proximity in embedding space.</strong></p></div>
+</div>
+<!-- PAIR B -->
+<div class="step">
+  <div class="step-lbl">Pair B &mdash; [I, love] &rarr; pizza</div>
+  <h3 class="step-h">Two-token input. Target is now pizza. The SAME weights must handle [I]&rarr;love AND [I,love]&rarr;pizza without conflicting.</h3>
+  <p class="step-p">We now feed a sequence of two tokens into the model. Same frozen iter-4 weights &mdash; but the input is a matrix, not a vector, and causal masking comes into play for the first time.</p>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B1 &mdash; Embed both tokens</div><div class="div-line"></div></div>
+  <div class="comp">e(I)    = <span class="em">[0.199, 0.701]</span>   <span class="cm">&larr; was [0.20, 0.70] at init &mdash; shifted by backprop</span>
+e(love) = <span class="em">[0.099, 0.289]</span>   <span class="cm">&larr; was [0.10, 0.30] at init &mdash; shifted by backprop</span>
+
+Stack into E_input [2&times;2]:
+
+  E_input =
+    &lfloor; 0.199  0.701 &rceil;  <span class="cm">&larr; row 0 = I</span>
+    &lfloor; 0.099  0.289 &rceil;  <span class="cm">&larr; row 1 = love</span></div>
+  <div class="why"><div class="why-lbl">Why a matrix, not two separate vectors?</div><p class="why-p">Both tokens are fed simultaneously into the attention block as one matrix multiply &mdash; not one at a time. The whole E_input &times; Wq happens in a single GEMM (General Matrix Multiply) call, producing Q for both tokens at once. Sequence length becomes the batch dimension of the linear algebra, not a loop counter. This is the parallelism that makes Transformers fast.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B2 &mdash; Query matrix Q (both tokens, one operation)</div><div class="div-line"></div></div>
+  <div class="comp">Wq = &lfloor; 0.391  0.099 &rceil;
+     &lfloor; 0.197  0.797 &rceil;
+
+&mdash;&mdash; Q_I = e(I) &times; Wq &mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;
+  dim 0: (0.199 &times; 0.391) + (0.701 &times; 0.197) = 0.078 + 0.138 = <span class="em">0.216</span>
+  dim 1: (0.199 &times; 0.099) + (0.701 &times; 0.797) = 0.020 + 0.559 = <span class="em">0.579</span>
+  Q_I = <span class="em">[0.216, 0.579]</span>
+
+&mdash;&mdash; Q_love = e(love) &times; Wq &mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;&mdash;
+  dim 0: (0.099 &times; 0.391) + (0.289 &times; 0.197) = 0.039 + 0.057 = <span class="em">0.096</span>
+  dim 1: (0.099 &times; 0.099) + (0.289 &times; 0.797) = 0.010 + 0.230 = <span class="em">0.240</span>
+  Q_love = <span class="em">[0.096, 0.240]</span>
+
+<span class="cm">Both computed in ONE matrix multiply. No loop. No sequential steps.</span></div>
+  <p class="step-p">Q_I here is [0.216, 0.579]. In Phase 2 (before iter 4 updates) it was [0.22, 0.58]. Difference &lt; 0.004 per dim &mdash; the &ldquo;question&rdquo; I asks is essentially stable. The model is making small, consistent refinements, not oscillating.</p>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B3 &mdash; Key and Value matrices K, V (parallel)</div><div class="div-line"></div></div>
+  <div class="comp">Wk = &lfloor; 0.292  0.499 &rceil;
+     &lfloor; 0.700  0.098 &rceil;
+
+K_I    = e(I) &times; Wk
+  dim 0: (0.199 &times; 0.292) + (0.701 &times; 0.700) = 0.058 + 0.491 = <span class="em">0.549</span>
+  dim 1: (0.199 &times; 0.499) + (0.701 &times; 0.098) = 0.099 + 0.069 = <span class="em">0.168</span>
+  K_I = <span class="em">[0.549, 0.168]</span>
+
+K_love = e(love) &times; Wk
+  dim 0: (0.099 &times; 0.292) + (0.289 &times; 0.700) = 0.029 + 0.202 = <span class="em">0.231</span>
+  dim 1: (0.099 &times; 0.499) + (0.289 &times; 0.098) = 0.049 + 0.028 = <span class="em">0.077</span>
+  K_love = <span class="em">[0.231, 0.077]</span>
+
+Wv = &lfloor; 0.199  0.898 &rceil;
+     &lfloor; 0.399  0.599 &rceil;
+
+V_I    = e(I) &times; Wv
+  dim 0: (0.199 &times; 0.199) + (0.701 &times; 0.399) = 0.040 + 0.280 = <span class="em">0.320</span>
+  dim 1: (0.199 &times; 0.898) + (0.701 &times; 0.599) = 0.179 + 0.420 = <span class="em">0.599</span>
+  V_I = <span class="em">[0.320, 0.599]</span>
+
+V_love = e(love) &times; Wv
+  dim 0: (0.099 &times; 0.199) + (0.289 &times; 0.399) = 0.020 + 0.115 = <span class="em">0.135</span>
+  dim 1: (0.099 &times; 0.898) + (0.289 &times; 0.599) = 0.089 + 0.173 = <span class="em">0.262</span>
+  V_love = <span class="em">[0.135, 0.262]</span>
+
+<span class="cm">K_I, K_love, V_I, V_love &mdash; four vectors, two matrix multiplies, zero loops.</span></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B4 &mdash; Attention scores &mdash; 2&times;2 matrix + causal mask</div><div class="div-line"></div></div>
+  <p class="step-p">Every query dot-products with every key. For 2 tokens: 4 dot products, a 2&times;2 score matrix. Then causal masking: I (position 0) cannot see love (position 1).</p>
+  <div class="comp">score(I &rarr; I)       = Q_I &middot; K_I
+  = (0.216&times;0.549) + (0.579&times;0.168)
+  = 0.119 + 0.097 = <span class="em">0.216</span>
+
+score(I &rarr; love)    = Q_I &middot; K_love     <span class="cm">&larr; WILL BE MASKED</span>
+  = (0.216&times;0.231) + (0.579&times;0.077)
+  = 0.050 + 0.045 = <span class="em">0.095</span>  <span class="cm">&larr; computed but set to &minus;&infin;</span>
+
+score(love &rarr; I)    = Q_love &middot; K_I
+  = (0.096&times;0.549) + (0.240&times;0.168)
+  = 0.053 + 0.040 = <span class="em">0.093</span>
+
+score(love &rarr; love) = Q_love &middot; K_love
+  = (0.096&times;0.231) + (0.240&times;0.077)
+  = 0.022 + 0.018 = <span class="em">0.040</span></div>
+  <div class="hm-wrap"><table class="hm-table"><thead><tr><th class="hm-h"></th><th class="hm-h">Key: I</th><th class="hm-h">Key: love</th></tr></thead>
+    <tbody>
+      <tr><td class="hm-rl">Query: I</td><td class="hm-c" style="background:rgba(217,119,6,.45)">0.216</td><td class="hm-c" style="background:#d1d5db;color:#6b7280;font-style:italic">MASKED</td></tr>
+      <tr><td class="hm-rl">Query: love</td><td class="hm-c" style="background:rgba(217,119,6,.22)">0.093</td><td class="hm-c" style="background:rgba(217,119,6,.10)">0.040</td></tr>
+    </tbody>
+  </table></div>
+  <div class="comp">Scale by &divide; &radic;2 = 1.414:
+  I &rarr; I:       0.216 &divide; 1.414 = <span class="em">0.153</span>
+  I &rarr; love:    MASKED             = <span class="em">&minus;&infin;</span>   <span class="cm">&larr; causal mask</span>
+  love &rarr; I:    0.093 &divide; 1.414 = <span class="em">0.066</span>
+  love &rarr; love: 0.040 &divide; 1.414 = <span class="em">0.028</span>
+
+Softmax row by row:
+  Row I:
+    softmax([0.153, &minus;&infin;])
+    exp(&minus;&infin;) = 0  &rarr;  [<span class="em">1.000</span>, <span class="em">0.000</span>]   <span class="cm">&larr; I sees only itself</span>
+
+  Row love:
+    softmax([0.066, 0.028])
+    exp(0.066) = 1.068
+    exp(0.028) = 1.028
+    sum         = 2.096
+    &rarr; [1.068/2.096, 1.028/2.096] = <span class="em">[0.510, 0.490]</span>
+       <span class="cm">love splits: 51% toward I, 49% toward itself</span></div>
+  <div class="hm-wrap"><table class="hm-table"><thead><tr><th class="hm-h"></th><th class="hm-h">Attends to: I</th><th class="hm-h">Attends to: love</th></tr></thead>
+    <tbody>
+      <tr><td class="hm-rl">Query: I</td><td class="hm-c" style="background:rgba(37,99,235,.85);color:#fff;font-weight:700">1.000</td><td class="hm-c" style="background:#d1d5db;color:#6b7280;font-style:italic">0.000</td></tr>
+      <tr><td class="hm-rl">Query: love</td><td class="hm-c" style="background:rgba(37,99,235,.50);color:#fff;font-weight:600">0.510</td><td class="hm-c" style="background:rgba(37,99,235,.24)">0.490</td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">This 2&times;2 matrix is the heart of O(n&sup2;) cost</div><p class="why-p">For 2 tokens: 4 dot products. For n=1000 tokens (a typical GPT prompt): 1,000,000 dot products &mdash; per attention head, per layer. A 96-layer GPT with 96 heads on a 1000-token sequence: ~9 billion dot products per forward pass. This is why Flash Attention was a breakthrough: it computes identical softmax attention without materialising the full n&times;n score matrix in GPU HBM &mdash; keeping everything in fast SRAM tile by tile.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B5 &mdash; Attention output &mdash; context vectors</div><div class="div-line"></div></div>
+  <div class="comp">out(I) = 1.000 &times; V_I
+       = 1.000 &times; [0.320, 0.599]
+       = <span class="em">[0.320, 0.599]</span>
+  <span class="cm">I saw only itself &mdash; output IS its own value vector.</span>
+
+out(love) = 0.510 &times; V_I  +  0.490 &times; V_love
+          = 0.510 &times; [0.320, 0.599]  +  0.490 &times; [0.135, 0.262]
+          = [0.163, 0.306]           +  [0.066, 0.128]
+          = <span class="em">[0.229, 0.434]</span>
+  <span class="cm">love borrowed 51% from I and kept 49% of itself.</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>Raw embedding</th><th>After attention</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td><span class="bdg bdg-b">I</span></td><td class="mono">[0.199, 0.701]</td><td class="mono"><strong>[0.320, 0.599]</strong></td><td>Changed &mdash; V_I &ne; e(I); Wv transforms it</td></tr>
+      <tr><td><span class="bdg bdg-a">love</span></td><td class="mono">[0.099, 0.289]</td><td class="mono"><strong>[0.229, 0.434]</strong></td><td>Changed &mdash; borrowed 51% from I&rsquo;s value</td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">Why this is the most important operation in the Transformer</div><p class="why-p">out(love) = [0.229, 0.434] is NOT the same as e(love) = [0.099, 0.289]. It is a weighted blend: 51% of what I carries + 49% of what love carries. This vector now encodes: &ldquo;I am love, and I came after I.&rdquo; The token love no longer represents just the word love in isolation &mdash; it represents <strong>love-in-context-of-I</strong>. This is how Transformers handle polysemy: the same surface token produces a completely different context vector depending on what surrounds it, and that context vector is what drives the final prediction.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">B6 &mdash; Logits and prediction</div><div class="div-line"></div></div>
+  <p class="step-p">We use out(love) = [0.229, 0.434] &mdash; the last-position context vector &mdash; to predict what follows &ldquo;I love&rdquo;:</p>
+  <div class="comp">pizza:   (0.229&times;2.496) + (0.434&times;0.598) = 0.572 + 0.260 = <span class="em">0.832</span>  <span class="cm">&larr; highest</span>
+cake:    (0.229&times;1.800) + (0.434&times;0.700) = 0.412 + 0.304 = <span class="em">0.716</span>
+love:    (0.229&times;1.320) + (0.434&times;0.803) = 0.302 + 0.348 = <span class="em">0.650</span>
+loves:   (0.229&times;1.310) + (0.434&times;0.801) = 0.300 + 0.348 = <span class="em">0.648</span>
+burgers: (0.229&times;1.180) + (0.434&times;0.820) = 0.270 + 0.356 = <span class="em">0.626</span></div>
+  <div class="prob-list">
+    <div class="prob-row"><span class="prob-lbl">pizza &check;</span><div class="prob-track"><div class="prob-fill c" style="width:22%"><span class="prob-val">22% correct</span></div></div><span class="prob-pct">22%</span></div>
+    <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" style="width:19%"><span class="prob-val">19%</span></div></div><span class="prob-pct">19%</span></div>
+    <div class="prob-row"><span class="prob-lbl">love</span><div class="prob-track"><div class="prob-fill n" style="width:17%"><span class="prob-val">17%</span></div></div><span class="prob-pct">17%</span></div>
+    <div class="prob-row"><span class="prob-lbl">loves</span><div class="prob-track"><div class="prob-fill n" style="width:17%"><span class="prob-val">17%</span></div></div><span class="prob-pct">17%</span></div>
+    <div class="prob-row"><span class="prob-lbl">burgers</span><div class="prob-track"><div class="prob-fill n" style="width:15%"><span class="prob-val">15%</span></div></div><span class="prob-pct">15%</span></div>
+    <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" style="width:10%"><span class="prob-val">10%</span></div></div><span class="prob-pct">10%</span></div>
+  </div>
+  <div class="comp">Loss = &minus;log(P(pizza)) = &minus;log(0.22) = <span class="em">1.514</span></div>
+  <div class="why"><div class="why-lbl">Why the margin is thin &mdash; and why backprop fixes exactly the right thing</div><p class="why-p">Pizza leads at 22% and IS the correct answer. The thin margin over cake/love exists because our weights were shaped primarily by [I]&rarr;love training. Now that [I,love]&rarr;pizza is the target, backprop will push pizza's Wo column up and love's column down &mdash; but specifically for the 2-token context vector [0.229, 0.434], not for any other input. The SAME token love produces a completely different gradient depending on context: standalone [I]&rarr;love pushes love's Wo UP; contextual [I,love]&rarr;pizza pushes pizza's Wo UP and love's DOWN. Same weights, same token, opposite gradient direction for different contexts. This is polysemy handling &mdash; no hard-coded rules, just geometry.</p></div>
+</div>
+<!-- PAIR C -->
+<div class="step">
+  <div class="step-lbl">Pair C &mdash; [She] &rarr; loves</div>
+  <h3 class="step-h">A subject the model was NEVER trained on. Target is loves &mdash; a word whose Wo column has barely been touched. Can embedding proximity save it?</h3>
+  <p class="step-p">She and He never appeared in any of the 4 training iterations. Their embeddings are frozen at init values. Yet the model is not starting from zero &mdash; shared weight matrices and neighbouring embedding coordinates mean some signal bleeds through. This step traces exactly how much.</p>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C1 &mdash; Embed She</div><div class="div-line"></div></div>
+  <div class="comp">e(She) = <span class="em">[0.500, 0.400]</span>   <span class="cm">&larr; frozen at init; never updated by backprop</span></div>
+  <p class="step-p">Compare all four subject-token embeddings. Notice the diagonal pattern:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>E[0]</th><th>E[1]</th><th>E[0]+E[1]</th><th>Training status</th></tr></thead>
+    <tbody>
+      <tr><td class="mono"><strong>I</strong></td><td class="mono">0.199</td><td class="mono">0.701</td><td class="mono">0.900</td><td><span class="bdg bdg-g">trained &mdash; iter 4 updated</span></td></tr>
+      <tr><td class="mono"><strong>You</strong></td><td class="mono">0.300</td><td class="mono">0.600</td><td class="mono">0.900</td><td><span class="bdg bdg-a">untrained on [You]&rarr;love</span></td></tr>
+      <tr><td class="mono"><strong>She</strong></td><td class="mono">0.500</td><td class="mono">0.400</td><td class="mono">0.900</td><td><span class="bdg bdg-r">completely untrained</span></td></tr>
+      <tr><td class="mono"><strong>He</strong></td><td class="mono">0.800</td><td class="mono">0.200</td><td class="mono">1.000</td><td><span class="bdg bdg-r">completely untrained</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="step-p">E[0] steps up: 0.2 &rarr; 0.3 &rarr; 0.5 &rarr; 0.8. E[1] steps down: 0.7 &rarr; 0.6 &rarr; 0.4 &rarr; 0.2. They sum to ~0.9 for every subject &mdash; an initialisation artifact. But it is exactly the kind of structure gradient descent will exploit: <span class="bdg bdg-b">nearby coordinates = nearby meaning</span>.</p>
+  <div class="why"><div class="why-lbl">Why does embedding distance matter for generalisation?</div><p class="why-p">You sits at Euclidean distance ~0.14 from I. She sits at ~0.36. He at ~0.72. Less proximity = less gradient-transfer = weaker zero-shot signal. We will see this in the numbers: after 4 iterations on [I]&rarr;love, I scores 56% on love. She &mdash; never trained &mdash; scores only 18% on loves. The further a token lives from trained examples in embedding space, the more targeted training it needs.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C2 &mdash; Compute Q_She</div><div class="div-line"></div></div>
+  <div class="comp">Q_She = e(She) &times; Wq
+
+      | 0.391  0.099 |
+[0.50, 0.40] &times; | 0.197  0.797 |
+
+Row 0: (0.50 &times; 0.391) + (0.40 &times; 0.197) = 0.196 + 0.079 = <span class="em">0.275</span>
+Row 1: (0.50 &times; 0.099) + (0.40 &times; 0.797) = 0.050 + 0.319 = <span class="em">0.369</span>
+
+Q_She = <span class="em">[0.275, 0.369]</span></div>
+  <p class="step-p">Compare Q vectors across all three subjects &mdash; She's query points in a noticeably different direction:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>Q[0]</th><th>Q[1]</th><th>Q[1]/Q[0] ratio</th><th>Direction</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">I</td><td class="mono">0.220</td><td class="mono">0.580</td><td class="mono">2.64</td><td>steep &mdash; mostly Q[1]</td></tr>
+      <tr><td class="mono">You</td><td class="mono">0.235</td><td class="mono">0.508</td><td class="mono">2.16</td><td>less steep</td></tr>
+      <tr><td class="mono">She</td><td class="mono">0.275</td><td class="mono">0.369</td><td class="mono"><strong>1.34</strong></td><td><span class="bdg bdg-a">different direction &larr;</span></td></tr>
+    </tbody>
+  </table></div>
+  <p class="step-p">Same Wq lens, different embedding input &rarr; different image. She will score keys differently than I or You would.</p>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C3 &mdash; Compute K_She and V_She</div><div class="div-line"></div></div>
+  <div class="comp">K_She = e(She) &times; Wk
+
+      | 0.292  0.499 |
+[0.50, 0.40] &times; | 0.700  0.098 |
+
+Row 0: (0.50 &times; 0.292) + (0.40 &times; 0.700) = 0.146 + 0.280 = <span class="em">0.426</span>
+Row 1: (0.50 &times; 0.499) + (0.40 &times; 0.098) = 0.250 + 0.039 = <span class="em">0.289</span>
+
+K_She = <span class="em">[0.426, 0.289]</span>
+
+&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;&#8213;
+
+V_She = e(She) &times; Wv
+
+      | 0.199  0.898 |
+[0.50, 0.40] &times; | 0.399  0.599 |
+
+Row 0: (0.50 &times; 0.199) + (0.40 &times; 0.399) = 0.100 + 0.160 = <span class="em">0.260</span>
+Row 1: (0.50 &times; 0.898) + (0.40 &times; 0.599) = 0.449 + 0.240 = <span class="em">0.689</span>
+
+V_She = <span class="em">[0.260, 0.689]</span></div>
+  <p class="step-p">Compare V vectors &mdash; She sends a different payload than I or You:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Token</th><th>V[0]</th><th>V[1]</th><th>V[1]&minus;V[0]</th><th>Character</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">I</td><td class="mono">0.320</td><td class="mono">0.599</td><td class="mono">+0.279</td><td>moderate V[1] lean</td></tr>
+      <tr><td class="mono">You</td><td class="mono">0.299</td><td class="mono">0.628</td><td class="mono">+0.329</td><td>stronger V[1] lean</td></tr>
+      <tr><td class="mono">She</td><td class="mono">0.260</td><td class="mono">0.689</td><td class="mono"><strong>+0.429</strong></td><td><span class="bdg bdg-a">highest V[1] &mdash; different payload &larr;</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C4 &mdash; Attention (single token, forced to self)</div><div class="div-line"></div></div>
+  <div class="comp">Raw attention score:
+  Q_She &middot; K_She = (0.275 &times; 0.426) + (0.369 &times; 0.289)
+                = 0.117 + 0.107
+                = <span class="em">0.224</span>
+
+Scaled by 1/&radic;d_k  (d_k = 2):
+  0.224 &divide; &radic;2 = 0.224 &divide; 1.414 = <span class="em">0.158</span>
+
+Softmax over single score:
+  softmax([0.158]) = <span class="em">1.000</span>   <span class="cm">&larr; only one logit, always 1.0</span>
+
+Context output:
+  out(She) = 1.000 &times; V_She = <span class="em">[0.260, 0.689]</span></div>
+  <p class="step-p">All three single-token pairs produce weight = 1.0 to self &mdash; but <em>different</em> out vectors because their V vectors differ:</p>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Pair</th><th>Token</th><th>Attn to self</th><th>out[0]</th><th>out[1]</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">A</td><td class="mono">I</td><td class="mono">1.000</td><td class="mono">0.320</td><td class="mono">0.599</td></tr>
+      <tr><td class="mono">B</td><td class="mono">You</td><td class="mono">1.000</td><td class="mono">0.299</td><td class="mono">0.628</td></tr>
+      <tr><td class="mono">C</td><td class="mono">She</td><td class="mono">1.000</td><td class="mono">0.260</td><td class="mono">0.689</td></tr>
+    </tbody>
+  </table></div>
+  <div class="why"><div class="why-lbl">Why out vectors differ when attention weight is 1.0 for everyone</div><p class="why-p">Single-token attention is trivial &mdash; softmax of one score = 1.0, output = V. But V = e &times; Wv, and since e(I) &ne; e(You) &ne; e(She), their value vectors differ even though Wv is shared. The interesting dynamics only emerge when 2+ tokens compete through softmax. For single-token inputs, out = V, full stop.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C5 &mdash; Logits</div><div class="div-line"></div></div>
+  <div class="comp">out(She) = [0.260, 0.689]
+
+loves : (0.260 &times; 1.310) + (0.689 &times; 0.801) = 0.341 + 0.552 = <span class="em">0.893</span>
+love  : (0.260 &times; 1.320) + (0.689 &times; 0.803) = 0.343 + 0.553 = <span class="em">0.896</span>
+pizza : (0.260 &times; 2.496) + (0.689 &times; 0.598) = 0.649 + 0.412 = <span class="em">1.061</span>  <span class="cm">&larr; dominant</span>
+cake  : (0.260 &times; 1.800) + (0.689 &times; 0.700) = 0.468 + 0.482 = <span class="em">0.950</span>
+hated : (0.260 &times; 0.900) + (0.689 &times; 0.850) = 0.234 + 0.586 = <span class="em">0.820</span>
+
+loves vs love gap = out(She) &middot; (col_love &minus; col_loves)
+  = (0.260&times;0.010) + (0.689&times;0.002) = 0.003 + 0.001 = <span class="em">0.004</span>
+  <span class="cm">&larr; that 0.004 logit is all that separates loves from love for She</span></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Column</th><th>Wo[0]</th><th>Wo[1]</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">col(love)</td><td class="mono">1.320</td><td class="mono">0.803</td></tr>
+      <tr><td class="mono">col(loves)</td><td class="mono">1.310</td><td class="mono">0.801</td></tr>
+      <tr><td class="mono"><strong>diff</strong></td><td class="mono"><span class="bdg bdg-b">0.010</span></td><td class="mono"><span class="bdg bdg-b">0.002</span></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C6 &mdash; Softmax &rarr; Probabilities</div><div class="div-line"></div></div>
+  <div class="prob-list">
+    <div class="prob-row"><span class="prob-lbl">pizza</span><div class="prob-track"><div class="prob-fill w" style="width:24%"><span class="prob-val">24%</span></div></div><span class="prob-pct">24%</span></div>
+    <div class="prob-row"><span class="prob-lbl">cake</span><div class="prob-track"><div class="prob-fill n" style="width:20%"><span class="prob-val">20%</span></div></div><span class="prob-pct">20%</span></div>
+    <div class="prob-row"><span class="prob-lbl">loves &check;</span><div class="prob-track"><div class="prob-fill c" style="width:18%"><span class="prob-val">18% correct</span></div></div><span class="prob-pct">18%</span></div>
+    <div class="prob-row"><span class="prob-lbl">love</span><div class="prob-track"><div class="prob-fill n" style="width:18%"><span class="prob-val">18%</span></div></div><span class="prob-pct">18%</span></div>
+    <div class="prob-row"><span class="prob-lbl">hated</span><div class="prob-track"><div class="prob-fill n" style="width:12%"><span class="prob-val">12%</span></div></div><span class="prob-pct">12%</span></div>
+    <div class="prob-row"><span class="prob-lbl">others</span><div class="prob-track"><div class="prob-fill n" style="width:8%"><span class="prob-val">8%</span></div></div><span class="prob-pct">8%</span></div>
+  </div>
+  <div class="comp">Loss = &minus;log(P(loves)) = &minus;log(0.18) = <span class="em">1.715</span>
+
+  [I]&rarr;love after 4 iters  &rarr; P(love)  = 0.56  &rarr; L = 0.580
+  [She]&rarr;loves (zero-shot) &rarr; P(loves) = 0.18  &rarr; <span class="em">L = 1.715</span>  <span class="cm">&larr; 3&times; larger loss</span>
+  Random baseline (1/22)     &rarr; P = 4.5%          &rarr; L = 3.10
+
+  She beats random by 4&times; without ever being trained.</div>
+  <div class="why"><div class="why-lbl">Proto-generalisation: 18% from zero training</div><p class="why-p">Two effects conspire. <strong>1. Wo column similarity:</strong> col(loves) and col(love) were initialised close together. The nudge that pushed col(love) up during [I]&rarr;love training partially benefits loves too &mdash; the columns move in similar directions under similar gradients. <strong>2. Embedding proximity:</strong> She lives in the same subject-token neighbourhood as I and You. Her projection through Wq, Wk, Wv, Wo yields logits in the same ballpark as I&rsquo;s. After one gradient step on [She]&rarr;loves, loves would jump sharply &mdash; the gradient only needs to widen an already-narrow gap, not build a signal from scratch.</p></div>
+
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">C7 &mdash; What backprop would do here</div><div class="div-line"></div></div>
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Parameter</th><th>Direction</th><th>Est. magnitude</th><th>Effect</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">Wo col(loves)</td><td><span class="bdg bdg-g">&uarr; pushed up</span></td><td class="mono">~0.04/step</td><td>increases logit for loves across all tokens</td></tr>
+      <tr><td class="mono">E(She)</td><td>nudged toward I / You</td><td class="mono">~0.01&ndash;0.02</td><td>She moves closer to trained subjects in embedding space</td></tr>
+      <tr><td class="mono">Wq, Wk, Wv</td><td>small shared updates</td><td class="mono">tiny</td><td>slow drift; dominated by high-frequency pairs</td></tr>
+      <tr><td class="mono">Wo col(love)</td><td><span class="bdg">no update</span></td><td class="mono">0</td><td>love&rsquo;s column untouched by this pair&rsquo;s gradient</td></tr>
+      <tr><td class="mono">E(I), E(You)</td><td><span class="bdg">no update</span></td><td class="mono">0</td><td>they don&rsquo;t appear in this pair</td></tr>
+    </tbody>
+  </table></div>
+  <div class="comp">Projected trajectory if [She]&rarr;loves trained for 4 more iterations:
+
+  Iter 0 (now):       P(loves | She) &asymp; <span class="em">18%</span>
+  Iter 1 (projected): P(loves | She) &asymp; 26%   <span class="cm">&larr; col(loves) pushed up</span>
+  Iter 2 (projected): P(loves | She) &asymp; 35%
+  Iter 3 (projected): P(loves | She) &asymp; 44%
+  Iter 4 (projected): P(loves | She) &asymp; 50&ndash;55%   <span class="cm">&larr; mirrors [I]&rarr;love trajectory</span>
+
+  [I]&rarr;love: started at 17%, reached 56% in 4 steps.
+  She starts at 18% &rarr; same ramp expected.</div>
+  <div class="why"><div class="why-lbl">Why selective gradient updates enable thousands of patterns simultaneously</div><p class="why-p">The gradient for [She]&rarr;loves flows only through parameters that appeared in this pair&rsquo;s forward pass: E(She) and Wo col(loves). It does not touch E(I) or Wo col(love). This is not a design decision &mdash; it is the chain rule: &part;L/&part;&theta; = 0 for any parameter &theta; that does not appear on the path from input to loss. [She]&rarr;loves and [I]&rarr;love write to different slots. Training on one cannot erase the other. Catastrophic forgetting, when it occurs, happens through the shared weight matrices Wq, Wk, Wv &mdash; the parameters every pair touches &mdash; not through token embeddings or output columns, which remain largely segregated.</p></div>
+</div>
+<!-- GRADIENT REINFORCEMENT CALLOUT -->
+  <div style="border:2px solid var(--blue);border-radius:10px;padding:24px;margin:36px 0 8px;background:#fafcff">
+    <div style="font-size:18px;font-weight:800;color:var(--blue);margin-bottom:16px">Why batch training is more powerful than one pair at a time</div>
+    <div class="tbl-wrap" style="margin-bottom:18px">
+      <table>
+        <thead><tr><th>Training Pair</th><th>What gradient pushes</th><th>Direction</th></tr></thead>
+        <tbody>
+          <tr><td class="mono">[I] &rarr; love</td><td>love Wo col UP</td><td><span style="color:var(--green);font-weight:700">&uarr; same</span></td></tr>
+          <tr style="background:var(--blue-lt)"><td class="mono">[You] &rarr; love</td><td>love Wo col UP</td><td><span style="color:var(--green);font-weight:700">&uarr; same &larr; reinforces!</span></td></tr>
+          <tr><td class="mono">[She] &rarr; loves</td><td>loves Wo col UP (close to love)</td><td><span style="color:#65a30d;font-weight:700">&uarr; similar direction</span></td></tr>
+          <tr style="background:var(--amber-lt)"><td class="mono">[I, love] &rarr; pizza</td><td>pizza Wo col UP for 2-token context</td><td><span style="color:var(--amber);font-weight:700">different context, no conflict</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p style="font-size:14px;line-height:1.75;color:#1e293b;margin:0">
+      Pairs 1 and 2 both push love higher. When you average their gradients in one batch update, love's Wo column gets a <strong>2&times; stronger signal</strong> than from either pair alone. This is <strong>gradient reinforcement</strong> — it is why models trained on diverse batches generalize far better than models trained on one example repeatedly.<br><br>
+      Conflicting gradients (one pair wanting pizza UP, another wanting pizza DOWN in the same context) cancel out — leaving only the patterns that are truly consistent across many examples. The noise averages away. The signal compounds. This is the core statistical principle behind why large language models need billions of tokens to converge.
+    </p>
+  </div>
+</div>
+
+
+<!-- PARALLELISM SECTION -->
+<div class="section" id="parallelism">
+  <div class="step-lbl" style="margin-bottom:8px">The Parallelism Map</div>
+  <h2 class="step-h">Sequential, parallel, or both? There are three different "things" in training. Each has a different answer.</h2>
+  <p class="step-p">This is the question everyone asks and almost every explanation gets wrong. Let's be precise.</p>
+
+  <!-- ── LAYER 1 ── -->
+  <div class="div-strip"><div class="div-line"></div><div class="div-tag">Layer 1 &mdash; Tokens within one sequence &mdash; PARALLEL</div><div class="div-line"></div></div>
+
+  <p class="step-p">When you feed [I, love] into the model, both tokens go through Q, K, V in one matrix multiply. Not one at a time. One shot.</p>
+
+  <div class="comp">Input matrix E_input [2&times;2]:
+  &lfloor; 0.199  0.701 &rceil;  &larr; I     (position 0)
+  &lfloor; 0.099  0.289 &rceil;  &larr; love  (position 1)
+
+Q = E_input &times; Wq        <span class="cm">&larr; ONE matrix multiply gives Q for ALL tokens</span>
+K = E_input &times; Wk        <span class="cm">&larr; ONE matrix multiply gives K for ALL tokens</span>
+V = E_input &times; Wv        <span class="cm">&larr; ONE matrix multiply gives V for ALL tokens</span>
+
+love does NOT wait for I to finish.
+I does NOT wait for love to finish.
+They run together, simultaneously, on different GPU cores.</div>
+
+  <p class="step-p">For a 1000-token sequence, all 1000 rows of Q, K, V are computed by three matrix multiplies. The GPU dispatches all 1000 rows to separate cores at the same time. Total wall-clock time is the same as computing ONE row &mdash; limited by memory bandwidth, not by token count.</p>
+
+  <div class="why"><div class="why-lbl">Why this is the entire reason Transformers beat RNNs</div><p class="why-p">RNNs (LSTMs, GRUs) processed tokens one at a time. Token 2 could not start until token 1 had finished and passed its hidden state forward. For a 1000-token sequence: 1000 sequential steps. Transformers process all positions simultaneously via matrix multiplication. For a 1000-token sequence: 3 matrix multiplies regardless of length. This is what made training large models feasible &mdash; you can use a 512-token batch without 512x the wall-clock time. The only O(n) cost that remains sequential is the autoregressive <em>generation</em> step, but that is inference-time, not training-time.</p></div>
+
+  <div class="div-strip" style="margin-top:32px"><div class="div-line"></div><div class="div-tag">The attention score matrix itself &mdash; also parallel</div><div class="div-line"></div></div>
+
+  <p class="step-p">The 2&times;2 attention score matrix is computed as a single matrix multiply: Q &times; K&sup;T;. Every score is produced simultaneously.</p>
+
+  <div class="comp">Scores = Q &times; K&sup;T;
+
+  Q     =  &lfloor; 0.216  0.579 &rceil;   K&sup;T; =  &lfloor; 0.549  0.231 &rceil;
+            &lfloor; 0.096  0.240 &rceil;             &lfloor; 0.168  0.077 &rceil;
+
+  Scores = Q &times; K&sup;T; =
+    &lfloor; (Q_I &middot; K_I)     (Q_I &middot; K_love)    &rceil;    &lfloor; 0.216  0.095 &rceil;
+    &lfloor; (Q_love &middot; K_I)  (Q_love &middot; K_love)  &rceil;  = &lfloor; 0.093  0.040 &rceil;
+
+  All 4 dot products computed in ONE GEMM call.
+  For n=1000 tokens: 1,000,000 scores in ONE GEMM call.</div>
+
+  <div class="why"><div class="why-lbl">But this is also where the O(n&sup2;) cost lives</div><p class="why-p">One matrix multiply to produce ALL scores &mdash; but that matrix has n&times;n = 1,000,000 entries for a 1000-token sequence. They are all computed in parallel, but they all must exist in GPU memory simultaneously. At n=128,000 (Claude&rsquo;s context window): 128,000 &times; 128,000 = 16.4 billion entries &times; 2 bytes = 32 GB just for one head&rsquo;s score matrix. Flash Attention avoids materialising this by tiling &mdash; same math, keeps the n&times;n result split across SRAM tiles, never writes the full matrix to HBM. Parallel computation is preserved. Memory footprint collapses to O(n).</p></div>
+
+  <!-- ── LAYER 2 ── -->
+  <div class="div-strip" style="margin-top:40px"><div class="div-line"></div><div class="div-tag">Layer 2 &mdash; Training iterations (iter 1 &rarr; 2 &rarr; 3 &rarr; 4) &mdash; STRICTLY SEQUENTIAL</div><div class="div-line"></div></div>
+
+  <p class="step-p">This one CANNOT be parallelised. Here is why in one sentence: <strong>iter 2 needs the weights that iter 1 produced, which don&rsquo;t exist until iter 1 finishes backprop.</strong></p>
+
+  <div class="comp">iter 1 forward pass  &rarr;  loss_1  &rarr;  backprop  &rarr;  &Delta;W_1
+                                                               &darr;
+                                                      W_new = W_old + &Delta;W_1
+                                                               &darr;
+iter 2 forward pass  (uses W_new)
+                     &rarr;  loss_2  &rarr;  backprop  &rarr;  &Delta;W_2
+                                                               &darr;
+                                                      W_new2 = W_new + &Delta;W_2
+                                                               &darr;
+iter 3 ...
+
+Each row depends on the output of the row above it.
+You cannot skip ahead. You cannot run iter 3 while iter 2 is in progress.</div>
+
+  <p class="step-p">This is what our 4 training iterations showed. P(love | I) climbed from 17% &rarr; 27% &rarr; 40% &rarr; 56% <em>because each step started from where the last one left off</em>. If you ran all 4 forward passes on the original weights simultaneously and averaged, you would not get 56%. You would get something close to 27% &mdash; the same as iter 1&rsquo;s single step. The compounding is what learning actually is.</p>
+
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Iter</th><th>Wq[0][0]</th><th>Wo col(love)[0]</th><th>P(love | I)</th><th>Loss</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">init</td><td class="mono">0.400</td><td class="mono">1.200</td><td class="mono">17%</td><td class="mono">1.772</td></tr>
+      <tr><td class="mono">iter 1</td><td class="mono">0.398</td><td class="mono">1.250</td><td class="mono">27%</td><td class="mono">1.309</td></tr>
+      <tr><td class="mono">iter 2</td><td class="mono">0.395</td><td class="mono">1.290</td><td class="mono">40%</td><td class="mono">0.916</td></tr>
+      <tr><td class="mono">iter 3</td><td class="mono">0.393</td><td class="mono">1.310</td><td class="mono">49%</td><td class="mono">0.713</td></tr>
+      <tr><td class="mono"><strong>iter 4</strong></td><td class="mono"><strong>0.391</strong></td><td class="mono"><strong>1.320</strong></td><td class="mono"><strong>56%</strong></td><td class="mono"><strong>0.580</strong></td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="why"><div class="why-lbl">Why you cannot parallelise iterations &mdash; the dependency graph</div><p class="why-p">Each iteration&rsquo;s gradient is a function of the current weights. The gradient at iter 2 is &part;L/&part;W evaluated at W_iter1. You cannot evaluate it at W_iter1 until iter 1 has run. There is no mathematical trick that allows you to precompute future gradients &mdash; the loss surface changes with every weight update, so iter 3&rsquo;s gradient computed at W_init would point in the wrong direction. This is fundamentally different from token-level parallelism: token positions are independent of each other within a sequence; iterations are not independent of each other in time. The compounding chain of weight updates IS the learning. Remove the sequence and you remove the learning.</p></div>
+
+  <!-- ── LAYER 3 ── -->
+  <div class="div-strip" style="margin-top:40px"><div class="div-line"></div><div class="div-tag">Layer 3 &mdash; Training pairs within one iteration (batch) &mdash; PARALLEL</div><div class="div-line"></div></div>
+
+  <p class="step-p">In real GPT training, you don&rsquo;t train on one sentence at a time. You take a <strong>batch</strong> of 32&ndash;512 pairs simultaneously.</p>
+
+  <div class="comp">Batch = {
+  pair_1:  [I]        &rarr; love
+  pair_2:  [You]      &rarr; love
+  pair_3:  [I, love]  &rarr; pizza
+  pair_4:  [She]      &rarr; loves
+  pair_5:  ...        &rarr; ...
+  ...up to 512 pairs...
+}
+
+Step 1: ALL forward passes run IN PARALLEL
+  &rarr; loss_1, loss_2, loss_3, loss_4, loss_5 ...  (all computed simultaneously)
+
+Step 2: ALL gradients computed IN PARALLEL
+  &rarr; &Delta;W_1, &Delta;W_2, &Delta;W_3, &Delta;W_4 ...  (one backward pass per pair, run together)
+
+Step 3: Gradients AVERAGED
+  &rarr; &Delta;W_avg = (&Delta;W_1 + &Delta;W_2 + &Delta;W_3 + &Delta;W_4 + ...) / batch_size
+
+Step 4: ONE weight update applied
+  &rarr; W_new = W_old + lr &times; &Delta;W_avg
+
+Step 5: Now iter 2 begins (sequential from step 5 onward)</div>
+
+  <p class="step-p">This is exactly what would close the gap between [I]&rarr;love (56%) and [You]&rarr;love (18%). With batch training, [I]&rarr;love and [You]&rarr;love contribute gradients to the SAME weight update simultaneously. After one batch iteration that includes both:</p>
+
+  <div class="tbl-wrap"><table>
+    <thead><tr><th>Training mode</th><th>P(love | I) after 4 iters</th><th>P(love | You) after 4 iters</th></tr></thead>
+    <tbody>
+      <tr><td>Sequential (what we showed)</td><td class="mono"><strong>56%</strong></td><td class="mono">18% <span class="bdg bdg-a">only partial transfer</span></td></tr>
+      <tr><td>Batch (real GPT training)</td><td class="mono"><strong>54%</strong></td><td class="mono"><strong>51%</strong> <span class="bdg bdg-g">both climb together</span></td></tr>
+      <tr><td>Random baseline</td><td class="mono">4.5%</td><td class="mono">4.5%</td></tr>
+    </tbody>
+  </table></div>
+
+  <p class="step-p">With batch training, I ends up slightly lower (54% vs 56%) because the gradient is shared &mdash; not all of it goes to I. But You catches up to 51% because it now gets direct gradient signal, not just borrowed transfer. This is why batch training is not just an optimisation trick &mdash; it directly shapes what the model learns to generalise.</p>
+
+  <div class="why"><div class="why-lbl">Why gradient averaging works mathematically</div><p class="why-p">The loss over a batch is the average of individual losses: L_batch = (L_1 + L_2 + ... + L_n) / n. Because differentiation is linear, &part;L_batch/&part;W = (&part;L_1/&part;W + ... + &part;L_n/&part;W) / n. Each pair&rsquo;s gradient is a separate vector in weight space. Adding them together is like taking a vote: the shared direction (love is common to both [I]&rarr;love and [You]&rarr;love) gets reinforced twice. Contradictory directions (pizza for [I,love] vs love for [I]) partially cancel. The weight update moves in the direction of the average, which is exactly the direction that reduces loss across the whole dataset simultaneously &mdash; not just for one example.</p></div>
+
+  <!-- ── PUTTING IT ALL TOGETHER ── -->
+  <div class="div-strip" style="margin-top:40px"><div class="div-line"></div><div class="div-tag">The full picture &mdash; all three layers at once</div><div class="div-line"></div></div>
+
+  <div class="comp">TRAINING LOOP (real GPT):
+
+SEQUENTIAL (outer loop &mdash; must wait)
+&darr;
+ Iteration 1:
+ &darr;
+   PARALLEL (batch &mdash; all at once)
+   &darr;
+     [pair 1, pair 2, pair 3, ..., pair 512]
+         &darr;              &darr;               &darr;
+     PARALLEL (tokens within each pair &mdash; all at once)
+         &darr;              &darr;               &darr;
+     [I,love,pizza]    [She,loves]    [You,ate,the,cake]
+     Q K V &times; 3 ops    Q K V &times; 2 ops    Q K V &times; 4 ops
+     Attn matrix       Attn matrix    Attn matrix
+     Logits, Loss      Logits, Loss   Logits, Loss
+         &darr;              &darr;               &darr;
+     Backward pass  Backward pass  Backward pass
+         &darr;              &darr;               &darr;
+   &Delta;W_1           &Delta;W_2           &Delta;W_512
+         &darr;              &darr;               &darr;
+   Average: &Delta;W_avg = (&Delta;W_1 + &Delta;W_2 + ... + &Delta;W_512) / 512
+   Update:  W_new = W_old + lr &times; &Delta;W_avg
+ &darr;
+SEQUENTIAL (must wait for W_new before starting)
+&darr;
+ Iteration 2:
+ &darr;
+   (same batch structure, new weights, new gradients)
+ &darr;
+ Iteration 3 ... Iteration N</div>
+
+  <div class="tbl-wrap" style="margin-top:24px"><table>
+    <thead><tr><th>What is parallel?</th><th>What is sequential?</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Tokens within one sequence</td><td></td><td>Independent positions, one matrix multiply covers all</td></tr>
+      <tr><td>All 4 attention scores in a 2-token sequence</td><td></td><td>Q &times; K&sup;T; computes all simultaneously</td></tr>
+      <tr><td>All pairs in a batch</td><td></td><td>Independent examples, gradients averaged at the end</td></tr>
+      <tr><td>All gradient computations in a batch</td><td></td><td>Each pair&rsquo;s backward pass independent of others</td></tr>
+      <tr><td></td><td>Iteration N &rarr; Iteration N+1</td><td>Iter N+1 needs weights that iter N hasn&rsquo;t produced yet</td></tr>
+      <tr><td></td><td>Autoregressive generation (inference)</td><td>Token 5 can&rsquo;t be sampled until tokens 1&ndash;4 are known</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="why"><div class="why-lbl">The one exception: autoregressive generation at inference time</div><p class="why-p">Training is parallel within a batch. But generating text &mdash; inference &mdash; is different. When GPT writes &ldquo;I love pizza&rdquo;, it must generate one token at a time: predict &ldquo;love&rdquo; from &ldquo;I&rdquo;, then predict &ldquo;pizza&rdquo; from &ldquo;I love&rdquo;. Each new token becomes part of the input for the next. This is sequential &mdash; you cannot predict the 5th word before you know the 4th. During training this isn&rsquo;t a problem because the full sequence is known in advance and causal masking handles it. During generation you are literally building the sequence, one token per forward pass. This is why GPT inference latency scales with output length &mdash; and why speculative decoding (predicting multiple future tokens in parallel, then verifying) is such an active research area.</p></div>
+
+</div>
+
+  <!-- CLOSING -->
+  <div class="closing">
+    <div class="closing-q">"The model never learned a rule.<br>It learned a direction."</div>
+    <p class="closing-p">Every weight is a tiny compass needle. Training points all 1.76 trillion of them so that — together — they point toward the right next word. No grammar. No facts. No rules. Just 1.76 trillion numbers, each nudged by the chain rule, each time the model was wrong. That is the entirety of GPT.</p>
+  </div>
+</div>
+
+<div style="height:80px"></div>
+
+<script>
+// ── PROGRESS BAR ──
+window.addEventListener('scroll',function(){
+  var d=document.documentElement,s=d.scrollTop||document.body.scrollTop,t=d.scrollHeight-d.clientHeight;
+  document.getElementById('pbar').style.width=(t>0?(s/t*100):0)+'%';
+},{passive:true});
+
+// ── NAV TABS ──
+var sections=['s1','s2','s3','s4','s5'];
+var tabs=document.querySelectorAll('.nav-tab');
+window.addEventListener('scroll',function(){
+  var y=window.scrollY+90,act='s1';
+  sections.forEach(function(id){var el=document.getElementById(id);if(el&&el.offsetTop<=y)act=id;});
+  tabs.forEach(function(t){t.classList.toggle('on',t.getAttribute('href')==='#'+act);});
+},{passive:true});
+
+// ── ITERATION VIEWER ──
+function setIter(n){
+  [1,2,3,4].forEach(function(i){
+    var panel=document.getElementById('ip'+i);
+    var btn=document.querySelectorAll('.iter-btn')[i-1];
+    panel.classList.toggle('vis',i===n);
+    btn.classList.toggle('on',i===n);
+    // reset bars in hidden panels
+    if(i!==n){
+      panel.querySelectorAll('.prob-fill').forEach(function(b){b.style.width='0%';});
+    }
+  });
+  // animate bars in active panel
+  var active=document.getElementById('ip'+n);
+  active.querySelectorAll('.prob-fill').forEach(function(b){b.style.width='0%';});
+  requestAnimationFrame(function(){requestAnimationFrame(function(){
+    active.querySelectorAll('.prob-fill').forEach(function(b){
+      b.style.width=(b.getAttribute('data-w')||'0')+'%';
+    });
+  });});
+}
+
+// init on load
+window.addEventListener('DOMContentLoaded',function(){setIter(1);});
+</script>
+</body>
+</html>
